@@ -3343,6 +3343,17 @@ class OverlayView: NSView {
         }
     }
 
+    /// Apply the Beautify enabled state consistently regardless of which UI control changed it.
+    func setBeautifyEnabled(_ enabled: Bool) {
+        guard beautifyEnabled != enabled else { return }
+        beautifyEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "beautifyEnabled")
+        cachedCompositedImage = nil
+        startBeautifyToolbarAnimation()
+        needsDisplay = true
+        onContentChanged?()
+    }
+
     // MARK: - Color Sampler Preview
 
     /// Sample the pixel color at `canvasPoint` from the screenshot and draw a live preview.
