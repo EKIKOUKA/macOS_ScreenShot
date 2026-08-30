@@ -13,14 +13,14 @@ enum ImageEncoder {
         case webp = "webp"
         case avif = "avif"
 
-        nonisolated var hasQuality: Bool {
+        var hasQuality: Bool {
             switch self {
             case .png: return false
             case .jpeg, .heic, .webp, .avif: return true
             }
         }
 
-        nonisolated var displayName: String {
+        var displayName: String {
             switch self {
             case .png: return "PNG"
             case .jpeg: return "JPEG"
@@ -73,11 +73,11 @@ enum ImageEncoder {
         }
     }
 
-    nonisolated static var availableFormats: [Format] {
+    static var availableFormats: [Format] {
         Format.allCases.filter { isFormatAvailable($0) }
     }
 
-    nonisolated static func isFormatAvailable(_ format: Format) -> Bool {
+    static func isFormatAvailable(_ format: Format) -> Bool {
         switch format {
         case .png, .jpeg, .heic, .webp:
             return true
@@ -230,30 +230,43 @@ enum ImageEncoder {
     /// Also writes a retained backing file so Finder paste works and clipboard
     /// history tools do not keep references to deleted `/tmp` files.
     static func copyToClipboard(_ image: NSImage, sourceFileURL: URL? = nil) {
-        let pasteboard = NSPasteboard.general
         let generation = beginClipboardCopy()
+        let validSourceURL = reusableSourceURL(sourceFileURL)
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            let validSourceURL = reusableSourceURL(sourceFileURL)
-            guard let bitmap = makeBitmap(image),
-                  let pngData = bitmap.representation(using: .png, properties: [:]) else {
-                if let validSourceURL {
-                    DispatchQueue.main.async {
-                        guard isCurrentClipboardCopy(generation) else { return }
-                        pasteboard.clearContents()
-                        pasteboard.writeObjects([validSourceURL as NSURL])
-                    }
-                }
-                return
+        guard let bitmap = makeBitmap(image),
+              let pngData = bitmap.representation(using: .png, properties: [:]) else {
+            if let validSourceURL, isCurrentClipboardCopy(generation) {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.writeObjects([validSourceURL as NSURL])
             }
+            return
+        }
 
-            let backingURL = validSourceURL ?? ClipboardBackingStore.writeImageData(pngData)
-            let tiffData = bitmap.representation(using: .tiff, properties: [:])
+        // AppKit image conversion is MainActor-only. Only immutable Data and
+        // Foundation file I/O cross to the worker queue.
+        let tiffData = bitmap.representation(using: .tiff, properties: [:])
+        if let validSourceURL {
+            guard isCurrentClipboardCopy(generation) else { return }
+            writeImagePasteboard(
+                NSPasteboard.general,
+                backingURL: validSourceURL,
+                pngData: pngData,
+                tiffData: tiffData
+            )
+            return
+        }
 
+        let backingFilename = FilenameFormatter.defaultImageFilename(fileExtension: "png")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let backingURL = ClipboardBackingStore.writeImageData(
+                pngData,
+                filename: backingFilename
+            )
             DispatchQueue.main.async {
                 guard isCurrentClipboardCopy(generation) else { return }
                 writeImagePasteboard(
-                    pasteboard,
+                    NSPasteboard.general,
                     backingURL: backingURL,
                     pngData: pngData,
                     tiffData: tiffData

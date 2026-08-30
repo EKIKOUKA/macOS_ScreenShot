@@ -10,7 +10,11 @@ import CoreVideo
 /// the mutable subclass internally and delivers a plain
 /// `AVVideoCompositionInstruction` to `startRequest` — dropping all our
 /// payload fields. Conforming to the protocol directly avoids that round-trip.
-final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructionProtocol {
+/// Immutable after initialization. AVFoundation may read it from compositor
+/// queues, so it deliberately does not inherit the app target's MainActor
+/// default. `NSValue` in the protocol requirement lacks a Sendable annotation,
+/// hence the explicit unchecked conformance.
+nonisolated final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
 
     /// One contiguous mapping from composition-clock time back to source-asset
     /// time. The compositor picks the entry covering the current frame's
@@ -39,6 +43,103 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
         var sourceOffset: Double { sourceStart - compStart }
     }
 
+    struct ZoomSnapshot: Sendable {
+        let startTime: Double
+        let endTime: Double
+        let zoomLevel: CGFloat
+        let center: CGPoint
+        let fadeIn: Double
+        let fadeOut: Double
+
+        @MainActor init(_ segment: VideoZoomSegment) {
+            startTime = segment.startTime
+            endTime = segment.endTime
+            zoomLevel = segment.zoomLevel
+            center = segment.center
+            fadeIn = segment.fadeIn
+            fadeOut = segment.fadeOut
+        }
+
+        func level(at time: Double) -> CGFloat {
+            let duration = max(0, endTime - startTime)
+            guard time >= startTime, time <= endTime, duration > 0 else { return 1 }
+            let fadeIn = min(max(self.fadeIn, 0), max(0, duration / 2 - 0.001))
+            let fadeOut = min(max(self.fadeOut, 0), max(0, duration / 2 - 0.001))
+            let elapsed = time - startTime
+            let remaining = endTime - time
+            let progress: CGFloat
+            if elapsed < fadeIn, fadeIn > 0 {
+                progress = CGFloat(elapsed / fadeIn)
+            } else if remaining < fadeOut, fadeOut > 0 {
+                progress = CGFloat(remaining / fadeOut)
+            } else {
+                return zoomLevel
+            }
+            let clamped = max(0, min(1, progress))
+            let eased = clamped * clamped * (3 - 2 * clamped)
+            return 1 + (zoomLevel - 1) * eased
+        }
+
+        func translation(zoom: CGFloat, videoSize: CGSize) -> CGPoint {
+            guard zoom > 1.0001 else { return .zero }
+            let rawX = videoSize.width / 2 - center.x * videoSize.width
+            let rawY = videoSize.height / 2 - center.y * videoSize.height
+            let maxX = (zoom - 1) * videoSize.width / (2 * zoom)
+            let maxY = (zoom - 1) * videoSize.height / (2 * zoom)
+            return CGPoint(
+                x: min(max(rawX / zoom, -maxX), maxX),
+                y: min(max(rawY / zoom, -maxY), maxY)
+            )
+        }
+    }
+
+    struct CensorSnapshot: Sendable {
+        enum Style: Sendable {
+            case solid
+            case pixelate
+            case blur
+        }
+
+        let startTime: Double
+        let endTime: Double
+        let rect: CGRect
+        let style: Style
+        let fadeIn: Double
+        let fadeOut: Double
+
+        @MainActor init(_ segment: VideoCensorSegment) {
+            startTime = segment.startTime
+            endTime = segment.endTime
+            rect = segment.rect
+            switch segment.style {
+            case .solid: style = .solid
+            case .pixelate: style = .pixelate
+            case .blur: style = .blur
+            }
+            fadeIn = segment.fadeIn
+            fadeOut = segment.fadeOut
+        }
+
+        func opacity(at time: Double) -> CGFloat {
+            let duration = max(0, endTime - startTime)
+            guard time >= startTime, time <= endTime, duration > 0 else { return 0 }
+            let fadeIn = min(max(self.fadeIn, 0), max(0, duration / 2 - 0.001))
+            let fadeOut = min(max(self.fadeOut, 0), max(0, duration / 2 - 0.001))
+            let elapsed = time - startTime
+            let remaining = endTime - time
+            let progress: CGFloat
+            if elapsed < fadeIn, fadeIn > 0 {
+                progress = CGFloat(elapsed / fadeIn)
+            } else if remaining < fadeOut, fadeOut > 0 {
+                progress = CGFloat(remaining / fadeOut)
+            } else {
+                return 1
+            }
+            let clamped = max(0, min(1, progress))
+            return clamped * clamped * (3 - 2 * clamped)
+        }
+    }
+
     // MARK: Protocol requirements
     let timeRange: CMTimeRange
     let enablePostProcessing: Bool = false
@@ -52,8 +153,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
     let renderSize: CGSize
     let baseTransform: CGAffineTransform
     let timeMap: [TimeMapEntry]
-    let zoomSegments: [VideoZoomSegment]
-    let censorSegments: [VideoCensorSegment]
+    let zoomSegments: [ZoomSnapshot]
+    let censorSegments: [CensorSnapshot]
     /// Text segments paired with their pre-rasterized images. Keeping the
     /// CIImage inside the snapshot means per-frame rendering does no font
     /// shaping or NSAttributedString work — we just composite the cached
@@ -99,8 +200,8 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
          renderSize: CGSize,
          baseTransform: CGAffineTransform,
          timeMap: [TimeMapEntry],
-         zoomSegments: [VideoZoomSegment],
-         censorSegments: [VideoCensorSegment],
+         zoomSegments: [ZoomSnapshot],
+         censorSegments: [CensorSnapshot],
          textSnapshots: [TextSnapshot] = []) {
         self.timeRange = timeRange
         self.videoTrackID = videoTrackID
@@ -126,13 +227,16 @@ final class EffectsCompositionInstruction: NSObject, AVVideoCompositionInstructi
 ///
 /// Threading: AVFoundation invokes `startRequest(_:)` on its own queues. This
 /// class carries no main-actor state and is safe to use from any queue.
-final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
+/// AVFoundation owns the callback threads. Mutable render-context state is
+/// synchronized by `RenderContextState`; frame rendering is serialized on
+/// `renderQueue`.
+nonisolated final class EffectsVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 
 
     // MARK: Required attributes
 
     /// What we can accept from the asset reader.
-    let sourcePixelBufferAttributes: [String: Any]? = [
+    let sourcePixelBufferAttributes: [String: any Sendable]? = [
         kCVPixelBufferPixelFormatTypeKey as String: [
             kCVPixelFormatType_32BGRA,
         ],
@@ -140,18 +244,16 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     ]
 
     /// What we produce. Must be compatible with the render context.
-    let requiredPixelBufferAttributesForRenderContext: [String: Any] = [
+    let requiredPixelBufferAttributesForRenderContext: [String: any Sendable] = [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         kCVPixelBufferMetalCompatibilityKey as String: true,
     ]
 
     // MARK: - Rendering context
 
-    /// Guarded by `contextQueue`.
-    private var renderContext: AVVideoCompositionRenderContext?
-    private let contextQueue = DispatchQueue(label: "macshot.effects.context")
+    private let renderContextState = RenderContextState()
     private let renderQueue = DispatchQueue(label: "macshot.effects.render", qos: .userInitiated)
-    private lazy var ciContext: CIContext = {
+    private let ciContext: CIContext = {
         // Blur/pixelate filters do per-pixel math and must happen in a linear
         // color space to avoid gamma shifts (sRGB working space "washes out"
         // the whole frame because filters convert to and from the working
@@ -169,9 +271,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     }()
 
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {
-        contextQueue.sync {
-            self.renderContext = newRenderContext
-        }
+        renderContextState.set(newRenderContext)
     }
 
     // MARK: - Request handling
@@ -185,7 +285,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             request.finish(with: CompositorError.missingSource)
             return
         }
-        let outputBuffer: CVPixelBuffer? = contextQueue.sync { renderContext?.newPixelBuffer() }
+        let outputBuffer = renderContextState.makePixelBuffer()
         guard let outBuf = outputBuffer else {
             request.finish(with: CompositorError.noOutputBuffer)
             return
@@ -345,9 +445,9 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
     /// Pick the single active zoom segment for `assetTime` (segments don't
     /// overlap, so at most one wins) and return the interpolated zoom level
     /// plus translation vector.
-    private func activeZoom(at t: Double, segments: [VideoZoomSegment], naturalSize: CGSize) -> (CGFloat, CGPoint) {
+    private func activeZoom(at t: Double, segments: [EffectsCompositionInstruction.ZoomSnapshot], naturalSize: CGSize) -> (CGFloat, CGPoint) {
         for seg in segments where t >= seg.startTime && t <= seg.endTime {
-            let z = seg.zoomLevel(at: t)
+            let z = seg.level(at: t)
             let tr = seg.translation(zoom: z, videoSize: naturalSize)
             return (z, tr)
         }
@@ -412,7 +512,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
 
     /// Create a censor overlay (solid / pixelate / blur) inside `rectInRenderSpace`
     /// and composite it over `image`. `opacity` drives a cross-fade for short fades.
-    private func applyCensor(style: VideoCensorSegment.Style,
+    private func applyCensor(style: EffectsCompositionInstruction.CensorSnapshot.Style,
                               opacity: CGFloat,
                               rectInRenderSpace: CGRect,
                               to image: CIImage,
@@ -434,7 +534,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             let pixelFilter = CIFilter.pixellate()
             pixelFilter.inputImage = image.cropped(to: clipped)
             pixelFilter.center = CGPoint(x: clipped.midX, y: clipped.midY)
-            pixelFilter.scale = Float(VideoCensorSegment.Style.pixelateBlockSize)
+            pixelFilter.scale = 20
             overlay = (pixelFilter.outputImage ?? CIImage(color: .black))
                 .cropped(to: clipped)
 
@@ -445,7 +545,7 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
             let clamped = image.clampedToExtent()
             let blurFilter = CIFilter.gaussianBlur()
             blurFilter.inputImage = clamped
-            blurFilter.radius = Float(VideoCensorSegment.Style.blurRadius)
+            blurFilter.radius = 30
             overlay = (blurFilter.outputImage ?? image).cropped(to: clipped)
         }
 
@@ -469,5 +569,24 @@ final class EffectsVideoCompositor: NSObject, AVVideoCompositing {
         case missingInstruction
         case missingSource
         case noOutputBuffer
+    }
+}
+
+/// AVFoundation's render context is not annotated Sendable. All access stays
+/// behind this lock, so it never crosses queues without synchronization.
+private nonisolated final class RenderContextState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var context: AVVideoCompositionRenderContext?
+
+    func set(_ context: AVVideoCompositionRenderContext) {
+        lock.lock()
+        self.context = context
+        lock.unlock()
+    }
+
+    func makePixelBuffer() -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        return context?.newPixelBuffer()
     }
 }

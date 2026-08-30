@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 /// and takes minutes on one core. gifski is multi-threaded (uses all
 /// performance cores), streams frames from disk, produces smaller and
 /// better-looking GIFs.
-enum GifskiExporter {
+nonisolated enum GifskiExporter {
 
     /// Bundled binary first, then Homebrew locations.
     static func locateBinary() -> URL? {
@@ -51,7 +51,7 @@ enum GifskiExporter {
         sourceFPS: Int,
         estimatedFrames: Int,
         to destURL: URL,
-        progress: @escaping (Double) -> Void
+        progress: @escaping @Sendable (Double) -> Void
     ) throws {
         let fm = FileManager.default
         let workDir = fm.temporaryDirectory.appendingPathComponent("gifski-" + UUID().uuidString)
@@ -185,14 +185,14 @@ enum GifskiExporter {
 
 // MARK: - Tiny thread-safe boxes (readabilityHandler runs on its own thread)
 
-private final class LockedFlag {
+private nonisolated final class LockedFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
     var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
     func set() { lock.lock(); value = true; lock.unlock() }
 }
 
-private final class LockedData {
+private nonisolated final class LockedData: @unchecked Sendable {
     private let lock = NSLock()
     private var storage = Data()
     var data: Data { lock.lock(); defer { lock.unlock() }; return storage }

@@ -5,7 +5,7 @@ import Foundation
 /// Clipboard history tools may keep the file URL from the pasteboard and read it
 /// later. Keep these files independent from `/tmp` and from screenshot history so
 /// old clipboard entries do not break on the next capture.
-enum ClipboardBackingStore {
+nonisolated enum ClipboardBackingStore {
     private static let subdirectory = "clipboard"
     private static let maxFiles = 100
     private static let ttl: TimeInterval = 7 * 24 * 60 * 60
@@ -25,8 +25,8 @@ enum ClipboardBackingStore {
         return dir
     }()
 
-    static func writeImageData(_ data: Data) -> URL? {
-        let url = makeUniqueURL(fileExtension: "png")
+    static func writeImageData(_ data: Data, filename: String) -> URL? {
+        let url = makeUniqueURL(filename: filename, fallbackExtension: "png")
         do {
             try data.write(to: url, options: .atomic)
             return url
@@ -72,8 +72,7 @@ enum ClipboardBackingStore {
         return result
     }
 
-    private static func makeUniqueURL(fileExtension: String) -> URL {
-        let filename = FilenameFormatter.defaultImageFilename(fileExtension: fileExtension)
+    private static func makeUniqueURL(filename: String, fallbackExtension: String) -> URL {
         let base = (filename as NSString).deletingPathExtension
         let ext = (filename as NSString).pathExtension
 
@@ -84,7 +83,7 @@ enum ClipboardBackingStore {
             candidate = directory.appendingPathComponent(name)
             counter += 1
             if counter > 1000 {
-                return directory.appendingPathComponent("\(UUID().uuidString).\(fileExtension)")
+                return directory.appendingPathComponent("\(UUID().uuidString).\(fallbackExtension)")
             }
         }
         return candidate

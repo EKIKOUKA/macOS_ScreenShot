@@ -14,14 +14,8 @@ class HotkeyManager {
         case captureFullScreen = 2
         case recordArea = 3
         case recordScreen = 4
-        case historyOverlay = 5
         case captureOCR = 6
-        case quickCapture = 7
         case scrollCapture = 8
-        case openFromClipboard = 9
-        case captureLastArea = 10
-        case pinFromClipboard = 11
-        case clearHistory = 12
 
         var keyCodeKey: String {
             switch self {
@@ -29,14 +23,8 @@ class HotkeyManager {
             case .captureFullScreen: return "hotkeyFullScreenKeyCode"
             case .recordArea: return "hotkeyRecordKeyCode"
             case .recordScreen: return "hotkeyRecordFullScreenKeyCode"
-            case .historyOverlay: return "hotkeyHistoryKeyCode"
             case .captureOCR: return "hotkeyOCRKeyCode"
-            case .quickCapture: return "hotkeyQuickCaptureKeyCode"
             case .scrollCapture: return "hotkeyScrollCaptureKeyCode"
-            case .openFromClipboard: return "hotkeyOpenClipboardKeyCode"
-            case .captureLastArea: return "hotkeyCaptureLastAreaKeyCode"
-            case .pinFromClipboard: return "hotkeyPinClipboardKeyCode"
-            case .clearHistory: return "hotkeyClearHistoryKeyCode"
             }
         }
 
@@ -46,14 +34,8 @@ class HotkeyManager {
             case .captureFullScreen: return "hotkeyFullScreenModifiers"
             case .recordArea: return "hotkeyRecordModifiers"
             case .recordScreen: return "hotkeyRecordFullScreenModifiers"
-            case .historyOverlay: return "hotkeyHistoryModifiers"
             case .captureOCR: return "hotkeyOCRModifiers"
-            case .quickCapture: return "hotkeyQuickCaptureModifiers"
             case .scrollCapture: return "hotkeyScrollCaptureModifiers"
-            case .openFromClipboard: return "hotkeyOpenClipboardModifiers"
-            case .captureLastArea: return "hotkeyCaptureLastAreaModifiers"
-            case .pinFromClipboard: return "hotkeyPinClipboardModifiers"
-            case .clearHistory: return "hotkeyClearHistoryModifiers"
             }
         }
 
@@ -67,14 +49,8 @@ class HotkeyManager {
             case .captureFullScreen: return L("Capture Screen")
             case .recordArea: return L("Record Area")
             case .recordScreen: return L("Record Screen")
-            case .historyOverlay: return L("History")
             case .captureOCR: return L("Capture OCR & QR")
-            case .quickCapture: return L("Quick Capture")
             case .scrollCapture: return L("Scroll Capture")
-            case .openFromClipboard: return L("Open from Clipboard")
-            case .captureLastArea: return L("Capture Last Area")
-            case .pinFromClipboard: return L("Pin from Clipboard")
-            case .clearHistory: return L("Clear History")
             }
         }
 
@@ -84,20 +60,14 @@ class HotkeyManager {
             case .captureFullScreen: return UInt32(kVK_ANSI_F)
             case .recordArea: return UInt32(kVK_ANSI_R)
             case .recordScreen: return 0
-            case .historyOverlay: return UInt32(kVK_ANSI_H)
             case .captureOCR: return UInt32(kVK_ANSI_T)
-            case .quickCapture: return UInt32(kVK_ANSI_S)
             case .scrollCapture: return 0
-            case .openFromClipboard: return 0  // no default hotkey
-            case .captureLastArea: return 0    // no default hotkey
-            case .pinFromClipboard: return 0    // no default hotkey
-            case .clearHistory: return 0        // no default hotkey
             }
         }
 
         var defaultModifiers: UInt32 {
             switch self {
-            case .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .pinFromClipboard, .clearHistory: return 0
+            case .recordScreen, .scrollCapture: return 0
             default: return UInt32(cmdKey | shiftKey)
             }
         }
@@ -136,20 +106,14 @@ class HotkeyManager {
     }
 
     /// Register all hotkeys with their callbacks.
-    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void) {
+    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, captureOCR: @escaping () -> Void, scrollCapture: @escaping () -> Void, ) {
         unregisterAll()
         register(slot: .captureArea, callback: captureArea)
         register(slot: .captureFullScreen, callback: captureFullScreen)
         register(slot: .recordArea, callback: recordArea)
         register(slot: .recordScreen, callback: recordScreen)
-        register(slot: .historyOverlay, callback: historyOverlay)
         register(slot: .captureOCR, callback: captureOCR)
-        register(slot: .quickCapture, callback: quickCapture)
         register(slot: .scrollCapture, callback: scrollCapture)
-        register(slot: .openFromClipboard, callback: openFromClipboard)
-        register(slot: .captureLastArea, callback: captureLastArea)
-        register(slot: .pinFromClipboard, callback: pinFromClipboard)
-        register(slot: .clearHistory, callback: clearHistory)
     }
 
     private func installEventHandler() {
@@ -201,7 +165,7 @@ class HotkeyManager {
     /// Legacy — kept for backward compatibility.
     func unregister() { unregisterAll() }
 
-    deinit { unregisterAll() }
+    isolated deinit { unregisterAll() }
 
     // MARK: - UserDefaults Helpers
 

@@ -19,18 +19,11 @@
 "Capture Screen" = "Capture Screen";
 "Capture OCR" = "Capture OCR";
 "Capture OCR & QR" = "Capture OCR & QR";
-"Quick Capture" = "Quick Capture";
 "Scroll Capture" = "Scroll Capture";
-"Capture Delay" = "Capture Delay";
 "None" = "None";
 "%d seconds" = "%d seconds";
 "Record Area" = "Record Area";
 "Record Screen" = "Record Screen";
-"Recent Captures" = "Recent Captures";
-"Show History Panel" = "Show History Panel";
-"Open Image..." = "Open Image...";
-"Open from Clipboard" = "Open from Clipboard";
-"Pin from Clipboard" = "Pin from Clipboard";
 "Settings..." = "Settings...";
 "Check for Updates..." = "Check for Updates...";
 "Quit macshot" = "Quit macshot";
@@ -127,7 +120,7 @@
 "Record Microphone" = "Record Microphone";
 "Webcam Overlay" = "Webcam Overlay";
 "Camera Access Required" = "Camera Access Required";
-"macshot needs camera permission for the webcam overlay. Open System Settings to grant access." = "macshot needs camera permission for the webcam overlay. Open System Settings to grant access.";
+"macOS ScreenShot needs camera permission for the webcam overlay. Open System Settings to grant access." = "macOS ScreenShot needs camera permission for the webcam overlay. Open System Settings to grant access.";
 "Recording Settings" = "Recording Settings";
 "Webcam" = "Webcam";
 "Bottom Right" = "Bottom Right";
@@ -176,16 +169,12 @@
 "Hold 1 auto-vertical  ·  Hold 2 auto-horizontal" = "Hold 1 auto-vertical  ·  Hold 2 auto-horizontal";
 
 /* Overlay / Canvas */
-"Click a window  ·  Drag for custom area  ·  F for full screen" = "Click a window  ·  Drag for custom area  ·  F for full screen";
-"Drag to select  ·  Click for full screen" = "Drag to select  ·  Click for full screen";
 "Release to annotate and edit" = "Release to annotate and edit";
 "Release to finish" = "Release to finish";
 "Space to move. Release to annotate and edit" = "Space to move. Release to annotate and edit";
 "Space to move. Release to finish" = "Space to move. Release to finish";
-"Window snap: " = "Window snap: ";
 "ON" = "ON";
 "OFF" = "OFF";
-"  (Tab to toggle)" = "  (Tab to toggle)";
 "Right-click to copy" = "Right-click to copy";
 "Copied %@" = "Copied %@";
 "Set color %@" = "Set color %@";
@@ -201,7 +190,7 @@
 "Copy to clipboard" = "Copy to clipboard";
 
 /* Preferences - General */
-"macshot Preferences" = "macshot Preferences";
+"macOS ScreenShot Preferences" = "macOS ScreenShot Preferences";
 "General" = "General";
 "Tools" = "Tools";
 "Recording" = "Recording";
@@ -255,7 +244,6 @@
 "Save Directory" = "Save Directory";
 "Save folder:" = "Save folder:";
 "Browse…" = "Browse…";
-"Appearance" = "Appearance";
 "Freeform" = "Freeform";
 "Custom · %@" = "Custom · %@";
 "Space" = "Space";
@@ -264,7 +252,6 @@
 "Resolution" = "Resolution";
 "Keep ratio for next captures" = "Keep ratio for next captures";
 "Units" = "Units";
-"Default" = "Default";
 "Custom symbol" = "Custom symbol";
 "Menu bar icon:" = "Menu bar icon:";
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon.";
@@ -284,7 +271,6 @@
 "Show window + copy to clipboard" = "Show window + copy to clipboard";
 "Show window only" = "Show window only";
 "Copy to clipboard only" = "Copy to clipboard only";
-"Enter / Quick Capture:" = "Enter / Quick Capture:";
 "Save action:" = "Save action:";
 "Save to default folder" = "Save to default folder";
 "Ask where to save" = "Ask where to save";
@@ -334,44 +320,9 @@
 "MP4 (H.264)" = "MP4 (H.264)";
 "GIF" = "GIF";
 
-/* Preferences - Upload */
-"Upload Service" = "Upload Service";
-"Upload Provider" = "Upload Provider";
-"Provider:" = "Provider:";
-"Google Drive" = "Google Drive";
-"Google Drive (images + videos)" = "Google Drive (images + videos)";
-"imgbb (images only)" = "imgbb (images only)";
-"S3-Compatible (images + videos)" = "S3-Compatible (images + videos)";
-"S3-Compatible Storage" = "S3-Compatible Storage";
-"Sign In with Google" = "Sign In with Google";
-"Sign Out" = "Sign Out";
-"Signed in" = "Signed in";
-"Not signed in" = "Not signed in";
-"Account:" = "Account:";
-"Test Connection" = "Test Connection";
-"Fill in endpoint, bucket, and credentials first" = "Fill in endpoint, bucket, and credentials first";
-"Testing..." = "Testing...";
-"Connection successful!" = "Connection successful!";
-"Leave empty to use default" = "Leave empty to use default";
-"Endpoint:" = "Endpoint:";
-"Region:" = "Region:";
-"Bucket:" = "Bucket:";
-"Access Key:" = "Access Key:";
-"Secret Key:" = "Secret Key:";
-"Public URL:" = "Public URL:";
-"Path Prefix:" = "Path Prefix:";
-"API key:" = "API key:";
-"Upload History" = "Upload History";
-"No uploads yet." = "No uploads yet.";
-"Base URL for public access. If empty, the S3 endpoint URL is used (may not be publicly accessible)." = "Base URL for public access. If empty, the S3 endpoint URL is used (may not be publicly accessible).";
-"A shared key is included — get your own free key at imgbb.com/api if you hit rate limits. Images only (no video support)." = "A shared key is included — get your own free key at imgbb.com/api if you hit rate limits. Images only (no video support).";
-"Works with AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces, Backblaze B2, and other S3-compatible services. Supports images and videos." = "Works with AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces, Backblaze B2, and other S3-compatible services. Supports images and videos.";
-"Configure S3 in Preferences" = "Configure S3 in Preferences";
-"Sign in to Google Drive in Preferences" = "Sign in to Google Drive in Preferences";
-"Video upload requires Google Drive or S3" = "Video upload requires Google Drive or S3";
 
 /* Preferences - About */
-"macshot" = "macshot";
+"macOS ScreenShot" = "macOS ScreenShot";
 "Version %@ (%@)" = "Version %@ (%@)";
 "Made by" = "Made by";
 "Licensed under the GPLv3" = "Licensed under the GPLv3";
@@ -384,20 +335,16 @@
 "Copy an image or text to the clipboard first, then try again." = "Copy an image or text to the clipboard first, then try again.";
 "OK" = "OK";
 "Accessibility Access Required" = "Accessibility Access Required";
-"macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again." = "macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.";
-"macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again." = "macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again.";
+"macOS ScreenShot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again." = "macOS ScreenShot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.";
+"macOS ScreenShot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again." = "macOS ScreenShot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again.";
 "Open Settings" = "Open Settings";
 "Cancel" = "Cancel";
 "Microphone Access Required" = "Microphone Access Required";
-"macshot needs microphone permission to record voice audio. Open System Settings to grant access." = "macshot needs microphone permission to record voice audio. Open System Settings to grant access.";
-"Upload to Google Drive?" = "Upload to Google Drive?";
-"Upload to S3?" = "Upload to S3?";
-"Upload to imgbb.com?" = "Upload to imgbb.com?";
-"Your screenshot will be uploaded." = "Your screenshot will be uploaded.";
+"macOS ScreenShot needs microphone permission to record voice audio. Open System Settings to grant access." = "macOS ScreenShot needs microphone permission to record voice audio. Open System Settings to grant access.";
 
 /* Permission Onboarding */
 "Welcome to macshot" = "Welcome to macshot";
-"macshot needs one permission" = "macshot needs one permission";
+"macOS ScreenShot needs one permission" = "macOS ScreenShot needs one permission";
 "Screen Recording not yet granted" = "Screen Recording not yet granted";
 "Screen Recording granted!" = "Screen Recording granted!";
 "Enable macshot, then try taking a screenshot" = "Enable macshot, then try taking a screenshot";
@@ -434,7 +381,7 @@
 "Path copied!" = "Path copied!";
 
 /* Video Editor */
-"macshot Video Editor" = "macshot Video Editor";
+"macOS ScreenShot Video Editor" = "macOS ScreenShot Video Editor";
 "%@ selected" = "%@ selected";
 "Exporting..." = "Exporting...";
 "Export failed" = "Export failed";
@@ -470,7 +417,6 @@
 
 /* Hotkey Labels */
 "History" = "History";
-"Capture Last Area" = "Capture Last Area";
 
 /* Preferences - Shortcuts note */
 "Click \"Record\" and press a key combination with at least one modifier (⌘, ⌥, ⌃, ⇧) to set a shortcut." = "Click \"Record\" and press a key combination with at least one modifier (⌘, ⌥, ⌃, ⇧) to set a shortcut.";
@@ -480,8 +426,8 @@
 
 /* Recording — Input Monitoring Permission */
 "Input Monitoring Required" = "Input Monitoring Required";
-"macshot needs Input Monitoring permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macshot needs Input Monitoring permission to show keystrokes during recording. Please grant access in System Settings, then try again.";
-"macshot needs Accessibility permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macshot needs Accessibility permission to show keystrokes during recording. Please grant access in System Settings, then try again.";
+"macOS ScreenShot needs Input Monitoring permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macOS ScreenShot needs Input Monitoring permission to show keystrokes during recording. Please grant access in System Settings, then try again.";
+"macOS ScreenShot needs Accessibility permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macOS ScreenShot needs Accessibility permission to show keystrokes during recording. Please grant access in System Settings, then try again.";
 
 /* Recording — Keystroke Overlay */
 "Show Keystrokes" = "Show Keystrokes";
@@ -489,14 +435,13 @@
 "All Keystrokes" = "All Keystrokes";
 
 /* Recording — Settings Popover */
-"Delay:" = "Delay:";
 
 /* Video Editor */
 "Copied to clipboard!" = "Copied to clipboard!";
 
 /* Recently added strings */
 "Settings..." = "Settings...";
-"macshot Settings" = "macshot Settings";
+"macOS ScreenShot Settings" = "macOS ScreenShot Settings";
 "Also open in Editor" = "Also open in Editor";
 "Hide controls" = "Hide controls";
 "Hide recording controls" = "Hide recording controls";
@@ -536,8 +481,6 @@
 "Apple (on-device)" = "Apple (on-device)";
 "Apple translation is faster and works offline. Google Translate supports more languages." = "Apple translation is faster and works offline. Google Translate supports more languages.";
 "Download language packs in System Settings…" = "Download language packs in System Settings…";
-"Configure S3 in Settings" = "Configure S3 in Settings";
-"Sign in to Google Drive in Settings" = "Sign in to Google Drive in Settings";
 "Position:" = "Position:";
 "Size:" = "Size:";
 "Shape:" = "Shape:";
@@ -553,8 +496,6 @@
 "Pressure" = "Pressure";
 
 /* Added for v4.1.0-beta.3 — video editor, effects, open-video, shortcuts help */
-"Open Video..." = "Open Video...";
-"Choose a video to open in macshot editor" = "Choose a video to open in macshot editor";
 "Click to add effects" = "Click to add effects";
 "Add Zoom" = "Add Zoom";
 "Add Censor" = "Add Censor";
@@ -605,8 +546,6 @@
 "Accent" = "Accent";
 "Icon" = "Icon";
 "Background" = "Background";
-"Custom" = "Custom";
-"Theme:" = "Theme:";
 
 /* Settings — shortcuts help text */
 "Application" = "Application";
@@ -622,7 +561,6 @@
 "Open the recent captures overlay" = "Open the recent captures overlay";
 "Open this settings window" = "Open this settings window";
 "Quick capture (uses your Enter action)" = "Quick capture (uses your Enter action)";
-"Re-capture the last selected area" = "Re-capture the last selected area";
 "Screenshots only — captured window title (blank otherwise)" = "Screenshots only — captured window title (blank otherwise)";
 "Show available filename tokens" = "Show available filename tokens";
 "Show supported URL scheme commands" = "Show supported URL scheme commands";
@@ -637,16 +575,10 @@
 "URL scheme info" = "URL scheme info";
 "sec (0 = never)" = "sec (0 = never)";
 "Settings" = "Settings";
-"Offline build: upload and cloud storage integrations are removed. Update checks may still connect to MacShot's update server. Screenshots and recordings stay local unless you share or save them yourself." = "Offline build: upload and cloud storage integrations are removed. Update checks may still connect to MacShot's update server. Screenshots and recordings stay local unless you share or save them yourself.";
 
 /* Settings import/export (issues #265, #280) */
-"Settings Backup" = "Settings Backup";
-"Export Settings…" = "Export Settings…";
-"Import Settings…" = "Import Settings…";
 "Reveal Settings File in Finder" = "Reveal Settings File in Finder";
 "Export your preferences to a file to move them to another Mac or a clean install. Upload credentials, your save folder, and screenshot history are not included. Settings are stored inside macshot's app container." = "Export your preferences to a file to move them to another Mac or a clean install. Upload credentials, your save folder, and screenshot history are not included. Settings are stored inside macshot's app container.";
-"Export Settings" = "Export Settings";
-"Import Settings" = "Import Settings";
 "Import failed" = "Import failed";
 "Settings exported" = "Settings exported";
 "Settings imported" = "Settings imported";

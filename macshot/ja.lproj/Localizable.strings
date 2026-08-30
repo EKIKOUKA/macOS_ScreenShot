@@ -20,22 +20,14 @@
 "Capture OCR" = "OCR キャプチャ";
 "Capture OCR & QR" = "OCR & QR キャプチャ";
 "Capture area and read text/QR codes" = "エリアをキャプチャしてテキスト/QR コードを読み取る";
-"Quick Capture" = "クイックキャプチャ";
 "Scroll Capture" = "スクロールキャプチャ";
-"Capture Last Area" = "前回のエリアをキャプチャ";
-"Capture Delay" = "キャプチャ遅延";
 "None" = "なし";
 "%d seconds" = "%d 秒";
 "Record Area" = "エリアを録画";
 "Record Screen" = "画面を録画";
-"Recent Captures" = "最近のキャプチャ";
-"Show History Panel" = "履歴パネルを表示";
-"Open Image..." = "画像を開く...";
-"Open from Clipboard" = "クリップボードから開く";
-"Pin from Clipboard" = "クリップボードからピン留め";
 "Preferences..." = "環境設定...";
 "Check for Updates..." = "アップデートを確認...";
-"Quit macshot" = "macshot を終了";
+"Quit macshot" = "macOS ScreenShot を終了";
 "No recent captures" = "最近のキャプチャはありません";
 "Clear History" = "履歴を消去";
 
@@ -161,17 +153,13 @@
 "Limit to selection" = "選択範囲内に制限";
 
 /* Overlay / Canvas */
-"Click a window  ·  Drag for custom area  ·  F for full screen" = "ウインドウをクリック · ドラッグで範囲選択 · F でフルスクリーン";
-"Drag to select  ·  Click for full screen" = "ドラッグで選択 · クリックでフルスクリーン";
 "Release to annotate and edit" = "離して注釈・編集";
 "Release to finish" = "離して完了";
 "Hold Space to move. Release to annotate and edit" = "スペースキー長押しで移動。離して注釈・編集";
 "Hold Space to move. Release to finish" = "スペースキー長押しで移動。離して完了";
 "Space" = "スペース";
-"Window snap: " = "ウインドウスナップ: ";
 "ON" = "オン";
 "OFF" = "オフ";
-"  (Tab to toggle)" = "  (Tab で切替)";
 "Right-click to copy" = "右クリックでコピー";
 "Copied %@" = "%@ をコピーしました";
 "Set color %@" = "カラーを %@ に設定";
@@ -187,11 +175,11 @@
 "Copy to clipboard" = "クリップボードにコピー";
 
 /* Preferences - General */
-"macshot Preferences" = "macshot 環境設定";
+"macOS ScreenShot Preferences" = "macOS ScreenShot 環境設定";
 "General" = "一般";
 "Tools" = "ツール";
 "Recording" = "録画";
-"About" = "macshot について";
+"About" = "アプリについて";
 "Shortcuts" = "ショートカット";
 "Uploads" = "アップロード";
 "Language" = "言語";
@@ -212,7 +200,7 @@
 "Hide menu bar icon" = "メニューバーアイコンを隠す";
 "Hotkeys still work. To show the icon again, re-launch macshot." = "ホットキーは引き続き使用できます。アイコンを再表示するには、macshot を再起動してください。";
 "Menu Bar Order" = "メニューバーの順序";
-"Choose the order of capture actions in the macshot menu bar menu." = "macshot メニューバーメニューでのキャプチャアクションの順序を選択します。";
+"Choose the order of capture actions in the macshot menu bar menu." = "macOS ScreenShot メニューバーメニューでのキャプチャアクションの順序を選択します。";
 "Move up" = "上へ移動";
 "Move down" = "下へ移動";
 "Check for updates automatically" = "自動的にアップデートを確認";
@@ -237,14 +225,12 @@
 "Save Directory" = "保存先ディレクトリ";
 "Save folder:" = "保存フォルダ:";
 "Browse…" = "参照…";
-"Appearance" = "外観";
 "Accent color:" = "アクセントカラー:";
 "Icon color:" = "アイコンカラー:";
 "Background color:" = "背景色:";
 "Reset" = "リセット";
 "Menu bar icon:" = "メニューバーアイコン:";
 "Custom symbol" = "カスタムシンボル";
-"Default" = "デフォルト";
 "Enter any SF Symbol name (e.g. camera.fill) or pick a preset. Browse names in Apple's SF Symbols app. Invalid names fall back to the default icon." = "任意の SF Symbol 名 (例: camera.fill) を入力するか、プリセットを選択します。名前は Apple の SF Symbols アプリで参照できます。無効な名前はデフォルトのアイコンに戻ります。";
 "Save action:" = "保存アクション:";
 "Save to default folder" = "デフォルトフォルダに保存";
@@ -256,7 +242,6 @@
 "Show window + copy to clipboard" = "ウインドウを表示 + クリップボードにコピー";
 "Show window only" = "ウインドウのみ表示";
 "Copy to clipboard only" = "クリップボードにコピーのみ";
-"Enter / Quick Capture:" = "Enter / クイックキャプチャ:";
 "Save to file" = "ファイルに保存";
 "Save + copy to clipboard" = "保存 + クリップボードにコピー";
 "OCR Action" = "OCR アクション";
@@ -341,7 +326,7 @@
 "Video upload requires Google Drive or S3" = "動画のアップロードには Google Drive または S3 が必要です";
 
 /* Preferences - About */
-"macshot" = "macshot";
+"macOS ScreenShot" = "macOS ScreenShot";
 "Version %@ (%@)" = "バージョン %@ (%@)";
 "Made by" = "作者";
 "Licensed under the GPLv3" = "GPLv3 ライセンス";
@@ -354,23 +339,23 @@
 "Copy an image or text to the clipboard first, then try again." = "先にクリップボードに画像またはテキストをコピーしてから、もう一度お試しください。";
 "OK" = "OK";
 "Accessibility Access Required" = "アクセシビリティの許可が必要です";
-"macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again." = "macshot が他のアプリを自動スクロールするには、アクセシビリティの許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
-"macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again." = "スクロールキャプチャにはアクセシビリティの許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
+"macOS ScreenShot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again." = "macOS ScreenShot が他のアプリを自動スクロールするには、アクセシビリティの許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
+"macOS ScreenShot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again." = "スクロールキャプチャにはアクセシビリティの許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
 "Open Settings" = "設定を開く";
 "Cancel" = "キャンセル";
 "Microphone Access Required" = "マイクのアクセスが必要です";
-"macshot needs microphone permission to record voice audio. Open System Settings to grant access." = "macshot が音声を録音するには、マイクの許可が必要です。システム設定を開いてアクセスを許可してください。";
+"macOS ScreenShot needs microphone permission to record voice audio. Open System Settings to grant access." = "macOS ScreenShot が音声を録音するには、マイクの許可が必要です。システム設定を開いてアクセスを許可してください。";
 "Upload to Google Drive?" = "Google Drive にアップロードしますか?";
 "Upload to S3?" = "S3 にアップロードしますか?";
 "Upload to imgbb.com?" = "imgbb.com にアップロードしますか?";
 "Your screenshot will be uploaded." = "スクリーンショットがアップロードされます。";
 
 /* Permission Onboarding */
-"Welcome to macshot" = "macshot へようこそ";
-"macshot needs one permission" = "macshot には1つの許可が必要です";
+"Welcome to macshot" = "macOS ScreenShot へようこそ";
+"macOS ScreenShot needs one permission" = "macOS ScreenShot には1つの許可が必要です";
 "Screen Recording not yet granted" = "画面収録がまだ許可されていません";
 "Screen Recording granted!" = "画面収録が許可されました!";
-"Enable macshot, then try taking a screenshot" = "macshot を有効にして、スクリーンショットを撮ってみてください";
+"Enable macshot, then try taking a screenshot" = "macOS ScreenShot を有効にして、スクリーンショットを撮ってみてください";
 "Open Screen Recording Settings" = "画面収録の設定を開く";
 "Continue" = "続ける";
 
@@ -407,7 +392,7 @@
 "Path copied!" = "パスをコピーしました!";
 
 /* Video Editor */
-"macshot Video Editor" = "macshot ビデオエディタ";
+"macOS ScreenShot Video Editor" = "macOS ScreenShot ビデオエディタ";
 "%@ selected" = "%@ を選択中";
 "Exporting..." = "書き出し中...";
 "Export failed" = "書き出しに失敗しました";
@@ -452,8 +437,8 @@
 
 /* Recording — Input Monitoring Permission */
 "Input Monitoring Required" = "入力監視の許可が必要です";
-"macshot needs Input Monitoring permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macshot が録画中にキー入力を表示するには、入力監視の許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
-"macshot needs Accessibility permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macshot が録画中にキー入力を表示するには、アクセシビリティの許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
+"macOS ScreenShot needs Input Monitoring permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macOS ScreenShot が録画中にキー入力を表示するには、入力監視の許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
+"macOS ScreenShot needs Accessibility permission to show keystrokes during recording. Please grant access in System Settings, then try again." = "macOS ScreenShot が録画中にキー入力を表示するには、アクセシビリティの許可が必要です。システム設定でアクセスを許可してから、もう一度お試しください。";
 
 /* Recording — Keystroke Overlay */
 "Show Keystrokes" = "キー入力を表示";
@@ -461,7 +446,6 @@
 "All Keystrokes" = "すべてのキー入力";
 
 /* Recording — Settings Popover */
-"Delay:" = "遅延:";
 
 /* Video Editor */
 "Copied to clipboard!" = "クリップボードにコピーしました!";
@@ -469,7 +453,7 @@
 /* Webcam Overlay */
 "Webcam Overlay" = "ウェブカメラオーバーレイ";
 "Camera Access Required" = "カメラのアクセスが必要です";
-"macshot needs camera permission for the webcam overlay. Open System Settings to grant access." = "macshot がウェブカメラオーバーレイを使用するには、カメラの許可が必要です。システム設定を開いてアクセスを許可してください。";
+"macOS ScreenShot needs camera permission for the webcam overlay. Open System Settings to grant access." = "macOS ScreenShot がウェブカメラオーバーレイを使用するには、カメラの許可が必要です。システム設定を開いてアクセスを許可してください。";
 "Webcam" = "ウェブカメラ";
 "Bottom Right" = "右下";
 "Bottom Left" = "左下";
@@ -491,7 +475,7 @@
 "Settings" = "設定";
 "Offline build: upload and cloud storage integrations are removed. Update checks may still connect to MacShot's update server. Screenshots and recordings stay local unless you share or save them yourself." = "オフラインビルド：アップロードおよびクラウドストレージ連携は削除されています。アップデートの確認では、MacShotのアップデートサーバーに接続することがあります。スクリーンショットと録画は、自分で共有または保存しない限りローカルに保持されます。";
 "Settings..." = "設定...";
-"macshot Settings" = "macshot 設定";
+"macOS ScreenShot Settings" = "macOS ScreenShot 設定";
 "Also open in Editor" = "エディタでも開く";
 "Hide controls" = "コントロールを隠す";
 "Hide recording controls" = "録画コントロールを隠す";
@@ -547,8 +531,6 @@
 "Pressure" = "筆圧";
 
 /* Added for v4.1.0-beta.3 — video editor, effects, open-video, shortcuts help */
-"Open Video..." = "動画を開く...";
-"Choose a video to open in macshot editor" = "macshot エディタで開く動画を選択";
 "Click to add effects" = "クリックしてエフェクトを追加";
 "Add Zoom" = "ズームを追加";
 "Add Censor" = "モザイクを追加";
@@ -597,8 +579,6 @@
 "Accent" = "アクセント";
 "Icon" = "アイコン";
 "Background" = "背景";
-"Custom" = "カスタム";
-"Theme:" = "テーマ:";
 "Application" = "アプリケーション";
 "Capture area and extract text" = "エリアをキャプチャしてテキストを抽出";
 "Capture the full screen" = "フルスクリーンをキャプチャ";
@@ -611,7 +591,6 @@
 "Open the recent captures overlay" = "最近のキャプチャオーバーレイを開く";
 "Open this settings window" = "この設定ウインドウを開く";
 "Quick capture (uses your Enter action)" = "クイックキャプチャ (Enter アクションを使用)";
-"Re-capture the last selected area" = "前回選択したエリアを再キャプチャ";
 "Screenshots only — captured window title (blank otherwise)" = "スクリーンショットのみ — キャプチャしたウインドウのタイトル (それ以外は空白)";
 "Show available filename tokens" = "利用可能なファイル名トークンを表示";
 "Show supported URL scheme commands" = "サポートされている URL スキームコマンドを表示";
@@ -639,13 +618,8 @@
 "Edited screenshots move to the top. Off keeps them in capture order." = "編集したスクリーンショットが先頭に移動します。オフにするとキャプチャ順のままになります。";
 
 /* Settings import/export (issues #265, #280) */
-"Settings Backup" = "設定のバックアップ";
-"Export Settings…" = "設定を書き出す…";
-"Import Settings…" = "設定を読み込む…";
 "Reveal Settings File in Finder" = "設定ファイルをFinderで表示";
 "Export your preferences to a file to move them to another Mac or a clean install. Upload credentials, your save folder, and screenshot history are not included. Settings are stored inside macshot's app container." = "環境設定をファイルに書き出して、別のMacやクリーンインストール環境に移行できます。アップロードの認証情報、保存フォルダ、スクリーンショットの履歴は含まれません。設定はmacshotのアプリコンテナ内に保存されます。";
-"Export Settings" = "設定を書き出す";
-"Import Settings" = "設定を読み込む";
 "Import failed" = "読み込みに失敗しました";
 "Settings exported" = "設定を書き出しました";
 "Settings imported" = "設定を読み込みました";

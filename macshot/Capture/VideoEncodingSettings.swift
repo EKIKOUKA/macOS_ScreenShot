@@ -13,7 +13,7 @@ import VideoToolbox
 ///   .high @ 1080p60 → ~52 Mbit/s
 ///   .high @ 4K30    → ~64 Mbit/s (with built-in 4K+ taper applied)
 /// Min/max bounds prevent pathological results on very small or very large frames.
-enum VideoQuality: String {
+nonisolated enum VideoQuality: String {
     case low, medium, high
 
     var bitsPerPixelPerFrame: Double {
@@ -48,7 +48,7 @@ enum VideoQuality: String {
         }
     }
 
-    var displayName: String {
+    @MainActor var displayName: String {
         switch self {
         case .low:    return L("Low")
         case .medium: return L("Medium")
@@ -57,7 +57,7 @@ enum VideoQuality: String {
     }
 }
 
-enum VideoCodec {
+nonisolated enum VideoCodec {
     case h264
     case hevc
 
@@ -77,7 +77,7 @@ enum VideoCodec {
     }
 }
 
-enum VideoContainer {
+nonisolated enum VideoContainer {
     case mp4
     case mov
 
@@ -96,7 +96,7 @@ enum VideoContainer {
     }
 }
 
-enum VideoEncodingSettings {
+nonisolated enum VideoEncodingSettings {
 
     /// Prefer HEVC on Apple Silicon where the hardware encoder is always available
     /// and the MOV container supports it everywhere. Fall back to H.264 for MP4
@@ -145,7 +145,7 @@ enum VideoEncodingSettings {
             AVVideoMaxKeyFrameIntervalKey: max(fps, 1),   // one keyframe per second
             AVVideoAllowFrameReorderingKey: false,         // no B-frames: lower latency, marginal cost
         ]
-        if codec == .h264 {
+        if case .h264 = codec {
             compression[AVVideoProfileLevelKey] = quality.h264ProfileLevel
             compression[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC
         }

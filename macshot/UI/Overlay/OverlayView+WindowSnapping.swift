@@ -3,12 +3,12 @@ import Cocoa
 extension OverlayView {
 
     /// Result of window snap detection: the rect and optional window ID.
-    struct WindowSnapResult {
+    nonisolated struct WindowSnapResult: Sendable {
         let rect: NSRect
         let windowID: CGWindowID
     }
 
-    private struct WindowSnapCandidate {
+    nonisolated private struct WindowSnapCandidate: Sendable {
         let rect: NSRect
         let windowID: CGWindowID
         let owner: String
@@ -17,7 +17,7 @@ extension OverlayView {
         let area: CGFloat
     }
 
-    private static func isQuickLookWindow(_ info: [String: Any]) -> Bool {
+    nonisolated private static func isQuickLookWindow(_ info: [String: Any]) -> Bool {
         let owner = ((info[kCGWindowOwnerName as String] as? String) ?? "").lowercased()
         let name = ((info[kCGWindowName as String] as? String) ?? "").lowercased()
         return owner.contains("quicklook")
@@ -26,7 +26,7 @@ extension OverlayView {
             || name.contains("quick look")
     }
 
-    private static func isWindowSnapCandidate(_ info: [String: Any]) -> Bool {
+    nonisolated private static func isWindowSnapCandidate(_ info: [String: Any]) -> Bool {
         guard let layer = info[kCGWindowLayer as String] as? Int else { return false }
         if layer == 0 { return true }
 
@@ -37,7 +37,7 @@ extension OverlayView {
         return isQuickLookWindow(info)
     }
 
-    private static func isLikelyFinderQuickLookPreview(
+    nonisolated private static func isLikelyFinderQuickLookPreview(
         _ candidate: WindowSnapCandidate,
         frontmost: WindowSnapCandidate
     ) -> Bool {
@@ -58,7 +58,7 @@ extension OverlayView {
 
     /// Returns the frontmost visible window rect (in view coordinates) that contains `screenPoint`.
     /// `screenPoint` is in AppKit screen coordinates (origin bottom-left of main screen).
-    static func windowRectOnBackground(
+    nonisolated static func windowRectOnBackground(
         screenPoint: NSPoint,
         overlayWindowNumber: Int,
         windowOrigin: NSPoint,

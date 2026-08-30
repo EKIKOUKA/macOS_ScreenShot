@@ -99,7 +99,7 @@ private final class VideoEditorView: NSView {
 
     private let videoURL: URL
     /// If true, the underlying file is deleted on close (recording tmp path).
-    /// Set to false when opening a user-owned source file via "Open Video...".
+    /// Set to false when opening a user-owned source file via an externally opened video.
     private let deleteOnClose: Bool
     private let isGIF: Bool
     private var player: AVPlayer?
@@ -527,8 +527,9 @@ private final class VideoEditorView: NSView {
             }
             idx += 1
             if idx >= count {
+                let completedImages = images
                 DispatchQueue.main.async {
-                    self?.thumbnailImages = images
+                    self?.thumbnailImages = completedImages
                     self?.thumbnailStrip = nil           // force rebuild in drawTimeline
                     self?.thumbnailsGenerating = false
                     self?.needsDisplay = true
@@ -1039,13 +1040,7 @@ private final class VideoEditorView: NSView {
         x -= gap + iconBtnW
         finderBtnRect = NSRect(x: x, y: btnY, width: iconBtnW, height: btnH)
         drawIconButton(rect: finderBtnRect, symbol: "folder", accent: false, dimmed: savedURL == nil)
-        #if !OFFLINE
-        x -= gap + labelBtnW
-        let uploadProvider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
-        let canUpload = (uploadProvider == "gdrive" && GoogleDriveUploader.shared.isSignedIn) || (uploadProvider == "s3" && S3Uploader.shared.isConfigured)
-        uploadBtnRect = NSRect(x: x, y: btnY, width: labelBtnW, height: btnH)
-        drawLabelButton(rect: uploadBtnRect, symbol: "icloud.and.arrow.up", label: L("Upload"), dimmed: !canUpload)
-        #endif
+
         let arrowW: CGFloat = 20
         x -= gap + labelBtnW + arrowW
         let fullSaveW = labelBtnW + arrowW
@@ -1387,9 +1382,7 @@ private final class VideoEditorView: NSView {
         if muteBtnRect.contains(point) { toggleMute(); return }
         if saveArrowRect.contains(point) { showSaveMenu(); return }
         if saveBtnRect.contains(point) { saveVideo(); return }
-        #if !OFFLINE
-        if uploadBtnRect.contains(point) { uploadVideo(); return }
-        #endif
+
         if finderBtnRect.contains(point) {
             if let url = savedURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             return
@@ -1764,7 +1757,7 @@ private final class VideoEditorView: NSView {
         }
     }
 
-    private func convertToGIF(destURL: URL, completion: ((Bool) -> Void)? = nil) {
+    private func convertToGIF(destURL: URL, completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
         guard let asset = asset else { completion?(false); return }
         showStatus(L("Processing GIF…"), persist: true)
 
@@ -1943,7 +1936,7 @@ private final class VideoEditorView: NSView {
         if !needsExport {
             // No processing needed — copy source to destination.
             // CRITICAL: if the destination IS the source (e.g. user opened a file
-            // via "Open Video..." and saved over it with no edits), deleting the
+            // via an externally opened video and saved over it with no edits), deleting the
             // destination first would destroy the source and the copy would then
             // fail — losing the user's video. In that case there's nothing to do.
             if destURL.standardizedFileURL == videoURL.standardizedFileURL {
@@ -2015,7 +2008,7 @@ private final class VideoEditorView: NSView {
     /// Re-encode pipeline with explicit bitrate control via AVAssetReader/Writer.
     /// Used when the user selects a non-High quality preset so the bitrate
     /// actually takes effect (AVAssetExportSession presets hardcode bitrate).
-    private func reencodeExport(asset: AVAsset, timeRange: CMTimeRange, outputURL: URL, completion: @escaping (Bool) -> Void) {
+    private func reencodeExport(asset: AVAsset, timeRange: CMTimeRange, outputURL: URL, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         guard let videoTrack = asset.tracks(withMediaType: .video).first else {
             completion(false)
             return
@@ -2083,7 +2076,7 @@ private final class VideoEditorView: NSView {
         }
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else { completion(false); return }
+            guard let self = self else { DispatchQueue.main.async { completion(false) }; return }
             do {
                 try? FileManager.default.removeItem(at: outputURL)
                 let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
@@ -2098,7 +2091,7 @@ private final class VideoEditorView: NSView {
                 if readerComposition == nil {
                     videoInput.transform = videoTrack.preferredTransform
                 }
-                guard writer.canAdd(videoInput) else { completion(false); return }
+                guard writer.canAdd(videoInput) else { DispatchQueue.main.async { completion(false) }; return }
                 writer.add(videoInput)
 
                 let reader = try AVAssetReader(asset: readerAsset)
@@ -2129,7 +2122,7 @@ private final class VideoEditorView: NSView {
                     tOut.alwaysCopiesSampleData = false
                     videoOutput = tOut
                 }
-                guard reader.canAdd(videoOutput) else { completion(false); return }
+                guard reader.canAdd(videoOutput) else { DispatchQueue.main.async { completion(false) }; return }
                 reader.add(videoOutput)
 
                 var audioInputs: [AVAssetWriterInput] = []
@@ -2158,8 +2151,8 @@ private final class VideoEditorView: NSView {
                     }
                 }
 
-                guard reader.startReading() else { completion(false); return }
-                guard writer.startWriting() else { completion(false); return }
+                guard reader.startReading() else { DispatchQueue.main.async { completion(false) }; return }
+                guard writer.startWriting() else { DispatchQueue.main.async { completion(false) }; return }
                 writer.startSession(atSourceTime: .zero)
 
                 let group = DispatchGroup()
@@ -2224,89 +2217,6 @@ private final class VideoEditorView: NSView {
             }
         }
     }
-
-    #if !OFFLINE
-    private func uploadVideo() {
-        let provider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
-
-        if provider == "gdrive" && !GoogleDriveUploader.shared.isSignedIn {
-            showStatus(L("Sign in to Google Drive in Settings"), isError: true)
-            return
-        }
-        if provider == "s3" && !S3Uploader.shared.isConfigured {
-            showStatus(L("Configure S3 in Settings"), isError: true)
-            return
-        }
-        if provider != "gdrive" && provider != "s3" {
-            showStatus(L("Video upload requires Google Drive or S3"), isError: true)
-            return
-        }
-
-        let providerLabel = provider == "s3" ? "S3" : "Drive"
-        showStatus(String(format: L("Uploading to %@... %d%%"), providerLabel, 0))
-
-        let progressHandler: (Double) -> Void = { [weak self] fraction in
-            self?.showStatus(String(format: L("Uploading to %@... %d%%"), providerLabel, Int(fraction * 100)))
-        }
-
-        let completionHandler: (Result<String, Error>) -> Void = { [weak self] result in
-            switch result {
-            case .success(let link):
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(link, forType: .string)
-                self?.showStatus(L("Uploaded! Link copied."))
-            case .failure(let error):
-                self?.showStatus(String(format: L("Upload failed: %@"), error.localizedDescription), isError: true)
-            }
-        }
-
-        let uploadFileURL: (URL, Bool) -> Void = { fileURL, isTemp in
-            let wrappedCompletion: (Result<String, Error>) -> Void = { result in
-                if isTemp { try? FileManager.default.removeItem(at: fileURL) }
-                completionHandler(result)
-            }
-            if provider == "s3" {
-                S3Uploader.shared.onProgress = progressHandler
-                S3Uploader.shared.uploadVideo(url: fileURL, completion: wrappedCompletion)
-            } else {
-                GoogleDriveUploader.shared.onProgress = progressHandler
-                GoogleDriveUploader.shared.uploadVideo(url: fileURL, completion: wrappedCompletion)
-            }
-        }
-
-        let needsTrim = trimStart > 0.01 || (duration - trimEnd) > 0.01
-        let needsEffects = !zoomSegments.isEmpty || !censorSegments.isEmpty || !textSegments.isEmpty
-        let needsCuts = !cutSegments.isEmpty
-        let needsSpeed = !speedSegments.isEmpty
-        let needsFreeze = !freezeSegments.isEmpty
-        let needsExport = needsTrim || isMuted || needsEffects || needsCuts || needsSpeed || needsFreeze
-
-        if !needsExport {
-            uploadFileURL(videoURL, false)
-        } else {
-            guard let asset = asset else { return }
-            let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("macshot_upload_\(UUID().uuidString).mp4")
-
-            let timeRange = CMTimeRange(start: CMTime(seconds: trimStart, preferredTimescale: 600),
-                                        end: CMTime(seconds: trimEnd, preferredTimescale: 600))
-            guard let session = exportSession(asset: asset, timeRange: timeRange, outputURL: tmpURL) else {
-                showStatus(L("Export failed"), isError: true)
-                return
-            }
-
-            Task {
-                await session.export()
-                await MainActor.run {
-                    guard session.status == .completed else {
-                        self.showStatus(L("Export failed"), isError: true)
-                        return
-                    }
-                    uploadFileURL(tmpURL, true)
-                }
-            }
-        }
-    }
-    #endif
 
     // MARK: - Keyboard
 
@@ -2627,9 +2537,11 @@ private final class VideoEditorView: NSView {
         let zoomSnapshot = zoomSegments
             .filter { $0.endTime > $0.startTime }
             .sorted { $0.startTime < $1.startTime }
+            .map(EffectsCompositionInstruction.ZoomSnapshot.init)
         let censorSnapshot = censorSegments
             .filter { $0.endTime > $0.startTime }
             .sorted { $0.startTime < $1.startTime }
+            .map(EffectsCompositionInstruction.CensorSnapshot.init)
 
         // Build text snapshots: rasterize each visible text segment at its
         // render-pixel size, reusing cached images when the spec is
@@ -3252,7 +3164,7 @@ private final class InlineVideoTextView: NSTextView {
 
 private extension CMSampleBuffer {
     /// Returns a copy with a new presentation timestamp. Duration is preserved.
-    func retimed(presentationTime: CMTime) -> CMSampleBuffer? {
+    nonisolated func retimed(presentationTime: CMTime) -> CMSampleBuffer? {
         var timing = CMSampleTimingInfo(
             duration: CMSampleBufferGetDuration(self),
             presentationTimeStamp: presentationTime,

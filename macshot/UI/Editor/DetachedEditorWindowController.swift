@@ -521,32 +521,6 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
             refreshDoneButtonVisibility()
         }
     }
-    func overlayViewDidRequestUpload() {
-        #if !OFFLINE
-        guard let raw = overlayView?.captureSelectedRegion() else { return }
-        let image = applyPostProcessing(raw)
-        playCopySound()
-        (NSApp.delegate as? AppDelegate)?.uploadImage(image)
-        autoSaveToHistoryIfNeeded(compositedImage: image)
-        #endif
-    }
-
-    func overlayViewDidRequestShare(anchorView: NSView?) {
-        guard let raw = overlayView?.captureSelectedRegion() else { return }
-        let image = applyPostProcessing(raw)
-        guard let imageData = ImageEncoder.encode(image) else { return }
-        let tempURL = TmpScratchDirectory.makeURL(filename: FilenameFormatter.defaultImageFilename())
-        try? imageData.write(to: tempURL)
-
-        let picker = NSSharingServicePicker(items: [tempURL])
-        if let anchor = anchorView {
-            picker.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minX)
-        } else if let view = overlayView {
-            picker.show(relativeTo: .zero, of: view, preferredEdge: .minY)
-        }
-        autoSaveToHistoryIfNeeded(compositedImage: image)
-    }
-
     @available(macOS 14.0, *)
     func overlayViewDidRequestRemoveBackground() {
         guard let image = overlayView?.captureSelectedRegion(),
@@ -584,7 +558,6 @@ extension DetachedEditorWindowController: OverlayViewDelegate {
     func overlayViewDidRequestToggleAutoScroll() {}
     func overlayViewDidRequestAccessibilityPermission() {}
     func overlayViewDidRequestInputMonitoringPermission() {}
-    func overlayViewDidChangeWindowSnapState() {}  // Not applicable in editor mode
 
     func overlayViewDidRequestAddCapture() {
         guard let editorWindow = window else { return }
@@ -755,10 +728,4 @@ private class AddCaptureOverlayHandler: NSObject, OverlayWindowControllerDelegat
         return NSImage(cgImage: cgImage, size: globalRect.size)
     }
 
-    func overlayDidChangeWindowSnapState(_ controller: OverlayWindowController) {
-        // Notify all other overlays to redraw (for multi-monitor setups during "Add Capture" in editor)
-        for other in overlayControllers where other !== controller {
-            other.triggerRedraw()
-        }
-    }
 }

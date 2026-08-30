@@ -7,7 +7,9 @@ import CoreVideo
 /// Accumulates CVPixelBuffer frames and writes them as an animated GIF.
 /// Each frame's pixel data is copied immediately so the pixel buffer can be
 /// safely recycled (alwaysCopiesSampleData=false).
-final class GIFEncoder {
+/// This encoder is used from the video export worker queue. Its mutable
+/// ImageIO state is protected by `lock`, including finalization.
+nonisolated final class GIFEncoder: @unchecked Sendable {
 
     private let url: URL
     private let delayTime: Float   // seconds per frame
@@ -103,6 +105,8 @@ final class GIFEncoder {
     }
 
     func finish() {
+        lock.lock()
+        defer { lock.unlock() }
         guard let dest = destination, frameCount > 0 else { return }
         CGImageDestinationFinalize(dest)
         destination = nil

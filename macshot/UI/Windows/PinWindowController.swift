@@ -323,7 +323,7 @@ private class PinView: NSView {
 
     // Scroll to zoom (mouse wheel and trackpad two-finger scroll)
     override func scrollWheel(with event: NSEvent) {
-        let delta = event.scrollingDeltaY
+        let delta = -event.scrollingDeltaY
         guard abs(delta) > 0.01 else { return }
         // Trackpad sends fine-grained deltas; mouse wheel sends larger discrete steps
         let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.005 : 0.03

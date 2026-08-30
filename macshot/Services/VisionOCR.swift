@@ -1,6 +1,18 @@
 import Vision
 
-struct QRCodePayload: Equatable {
+/// A Sendable representation of a recognized line for UI code that needs only
+/// geometry, not the non-Sendable Vision observation object.
+struct RecognizedTextLine: Sendable {
+    let boundingBox: CGRect
+}
+
+/// Text plus geometry, detached from Vision's non-Sendable observation types.
+struct RecognizedTextBlock: Sendable {
+    let text: String
+    let boundingBox: CGRect
+}
+
+struct QRCodePayload: Equatable, Sendable {
     let value: String
 
     var url: URL? {
@@ -14,7 +26,7 @@ struct QRCodePayload: Equatable {
     }
 }
 
-struct OCRScanResult {
+struct OCRScanResult: Sendable {
     let text: String
     let qrCodes: [QRCodePayload]
 
@@ -25,7 +37,54 @@ struct OCRScanResult {
     }
 }
 
-enum VisionOCR {
+/// Vision requests are CPU/background work. This type must not inherit the
+/// project's default MainActor isolation because all OCR entry points are
+/// intentionally invoked from user-initiated worker queues.
+nonisolated enum VisionOCR {
+
+    /// Recognize text and return only the normalized line rectangles. This is
+    /// safe to run in a detached task because no Vision object escapes it.
+    static func recognizeTextLines(in cgImage: CGImage) -> [RecognizedTextLine] {
+        recognizeTextBlocks(in: cgImage).map { RecognizedTextLine(boundingBox: $0.boundingBox) }
+    }
+
+    /// Recognize text and return only Sendable value data for concurrent callers.
+    static func recognizeTextBlocks(in cgImage: CGImage) -> [RecognizedTextBlock] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        request.automaticallyDetectsLanguage = true
+
+        guard (try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])) != nil else {
+            return []
+        }
+        return (request.results ?? []).compactMap { observation in
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            return RecognizedTextBlock(text: text, boundingBox: observation.boundingBox)
+        }
+    }
+
+    /// Detect faces without allowing Vision's non-Sendable observations to
+    /// escape the background task.
+    static func detectFaceRectangles(in cgImage: CGImage) -> [CGRect] {
+        let request = VNDetectFaceRectanglesRequest()
+        guard (try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])) != nil else {
+            return []
+        }
+        return (request.results ?? []).map(\.boundingBox)
+    }
+
+    /// Detect people and return only normalized rectangles that are safe to
+    /// transfer back to the main actor.
+    static func detectHumanRectangles(in cgImage: CGImage) -> [CGRect] {
+        let request = VNDetectHumanRectanglesRequest()
+        guard (try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])) != nil else {
+            return []
+        }
+        return (request.results ?? []).map(\.boundingBox)
+    }
 
     static func makeTextRecognitionRequest(
         completionHandler: @escaping (VNRequest, Error?) -> Void

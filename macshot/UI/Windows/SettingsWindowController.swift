@@ -32,9 +32,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             TabDef(id: "tools",     label: "Tools",     symbolName: "paintbrush",                legacyImageName: NSImage.preferencesGeneralName),
             TabDef(id: "recording", label: "Recording", symbolName: "record.circle",             legacyImageName: NSImage.preferencesGeneralName),
         ]
-        #if !OFFLINE
-        tabs.append(TabDef(id: "uploads", label: "Uploads", symbolName: "icloud.and.arrow.up", legacyImageName: NSImage.preferencesGeneralName))
-        #endif
+        
         tabs.append(TabDef(id: "about", label: "About", symbolName: "info.circle", legacyImageName: NSImage.preferencesGeneralName))
         return tabs
     }
@@ -49,7 +47,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var recordingSlot: HotkeyManager.HotkeySlot?
     private var toolShortcutFields: [ToolShortcutManager.Action: NSTextField] = [:]
     private var toolShortcutButtons: [ToolShortcutManager.Action: NSButton] = [:]
-    private var showToolShortcutsInTooltipsCheckbox: NSButton!
     private var recordingToolAction: ToolShortcutManager.Action?
     private var savePathField: NSTextField!
     private var saveActionPopup: NSPopUpButton!
@@ -91,10 +88,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var recordingFilenameTemplatePreview: NSTextField!
     private var autoUpdateCheckbox: NSButton!
     private var betaUpdateCheckbox: NSButton!
-    private var accentColorWell: NSColorWell!
-    private var iconColorWell: NSColorWell!
-    private var bgColorWell: NSColorWell!
-    private var themePresetPopup: NSPopUpButton!
     private var quickModePopup: NSPopUpButton!
     private var quickCaptureOpenEditorCheckbox: NSButton!
     private var imageFormatPopup: NSPopUpButton!
@@ -106,23 +99,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var captureMenuOrderRowsStack: NSStackView?
     // embedColorProfileCheckbox removed — native color profile is always embedded
     private var localMonitor: Any?
-    #if !OFFLINE
-    private var imgbbKeyField: NSTextField!
-    private weak var uploadsStack: NSStackView?
-    private var providerPopup: NSPopUpButton!
-    private var gdriveSignInBtn: NSButton!
-    private var gdriveStatusLabel: NSTextField!
-    // S3 tab controls
-    private var s3EndpointField: NSTextField!
-    private var s3RegionField: NSTextField!
-    private var s3BucketField: NSTextField!
-    private var s3AccessKeyField: NSTextField!
-    private var s3SecretKeyField: NSSecureTextField!
-    private var s3PublicURLField: NSTextField!
-    private var s3PathPrefixField: NSTextField!
-    private var s3TestBtn: NSButton!
-    private var s3StatusLabel: NSTextField!
-    #endif
     // Recording tab controls
     private var recordingFPSPopup: NSPopUpButton!
     private var recordingOnStopPopup: NSPopUpButton!
@@ -195,9 +171,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         tabContentViews["shortcuts"] = makeShortcutsTabView()
         tabContentViews["tools"]     = makeToolsTabView()
         tabContentViews["recording"] = makeRecordingTabView()
-        #if !OFFLINE
-        tabContentViews["uploads"] = makeUploadsTabView()
-        #endif
         tabContentViews["about"]     = makeAboutTabView()
 
         // Container that swaps content views
@@ -273,12 +246,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         currentTabID = id
-        window?.title = "\(BuildVariant.displayName) \(L("Settings")) — \(L(Self.tabDefs.first(where: { $0.id == id })?.label ?? ""))"
-        #if !OFFLINE
-        if id == "uploads" {
-            reloadUploadsTab()
-        }
-        #endif
+        window?.title = "\(BuildVariant.displayName) \(L("Settings"))"
     }
 
     @objc private func toolbarTabSelected(_ sender: NSToolbarItem) {
@@ -505,225 +473,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(betaUpdateCheckbox))
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
-        // ── Appearance ───────────────────────────────────────
-        stack.addArrangedSubview(sectionHeader(L("Appearance")))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        // Theme preset dropdown
-        themePresetPopup = NSPopUpButton()
-        for preset in ThemePreset.all {
-            themePresetPopup.addItem(withTitle: L(preset.name))
-        }
-        themePresetPopup.addItem(withTitle: L("Custom"))
-        themePresetPopup.target = self
-        themePresetPopup.action = #selector(themePresetChanged(_:))
-        stack.addArrangedSubview(indented(labeledRow(L("Theme:"), controls: [themePresetPopup])))
-        stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
-
-        // Three color wells in a single row with labels underneath
-        accentColorWell = NSColorWell(frame: NSRect(x: 0, y: 0, width: 44, height: 32))
-        accentColorWell.color = ToolbarLayout.accentColor
-        accentColorWell.target = self
-        accentColorWell.action = #selector(accentColorChanged(_:))
-
-        iconColorWell = NSColorWell(frame: NSRect(x: 0, y: 0, width: 44, height: 32))
-        iconColorWell.color = ToolbarLayout.iconColor
-        iconColorWell.target = self
-        iconColorWell.action = #selector(iconColorChanged(_:))
-
-        bgColorWell = NSColorWell(frame: NSRect(x: 0, y: 0, width: 44, height: 32))
-        bgColorWell.color = ToolbarLayout.bgColor
-        bgColorWell.target = self
-        bgColorWell.action = #selector(bgColorChanged(_:))
-
-        let accentCol = makeColorColumn(well: accentColorWell, caption: L("Accent"))
-        let iconCol   = makeColorColumn(well: iconColorWell,   caption: L("Icon"))
-        let bgCol     = makeColorColumn(well: bgColorWell,     caption: L("Background"))
-
-        let colorsRow = NSStackView(views: [accentCol, iconCol, bgCol])
-        colorsRow.orientation = .horizontal
-        colorsRow.alignment = .top
-        colorsRow.spacing = 20
-        stack.addArrangedSubview(indented(colorsRow))
-        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
-
-        // Sync preset popup to current colors
-        updateThemePresetSelection()
-
-        // ── Settings Backup ──────────────────────────────────
-        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
-        stack.addArrangedSubview(sectionHeader(L("Settings Backup")))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        let exportBtn = NSButton(title: L("Export Settings…"), target: self, action: #selector(exportSettingsClicked(_:)))
-        exportBtn.bezelStyle = .rounded
-        let importBtn = NSButton(title: L("Import Settings…"), target: self, action: #selector(importSettingsClicked(_:)))
-        importBtn.bezelStyle = .rounded
-
-        let backupButtonsRow = NSStackView(views: [exportBtn, importBtn])
-        backupButtonsRow.orientation = .horizontal
-        backupButtonsRow.spacing = 8
-        backupButtonsRow.alignment = .centerY
-        stack.addArrangedSubview(indented(backupButtonsRow))
-        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
-
-        let backupNote = NSTextField(wrappingLabelWithString: L("Export your preferences to a file to move them to another Mac or a clean install. Upload credentials, your save folder, and screenshot history are not included. Settings are stored inside macshot's app container."))
-        backupNote.font = NSFont.systemFont(ofSize: 10)
-        backupNote.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(indented(backupNote))
-        stack.setCustomSpacing(6, after: stack.arrangedSubviews.last!)
-
-        let revealSettingsBtn = NSButton(title: L("Reveal Settings File in Finder"), target: self, action: #selector(revealSettingsFileClicked(_:)))
-        revealSettingsBtn.bezelStyle = .inline
-        revealSettingsBtn.controlSize = .small
-        stack.addArrangedSubview(indented(revealSettingsBtn))
-
         finalizeSettingsStack(scroll: scroll, stack: stack)
         return scroll
-    }
-
-    // MARK: - Settings Backup actions
-
-    @objc private func exportSettingsClicked(_ sender: NSButton) {
-        guard let window = window else { return }
-        let result: SettingsPortability.ExportResult
-        do {
-            result = try SettingsPortability.exportData()
-        } catch {
-            presentBackupError(error, title: L("Export failed"))
-            return
-        }
-
-        let panel = NSSavePanel()
-        panel.title = L("Export Settings")
-        panel.nameFieldStringValue = SettingsPortability.suggestedExportFilename()
-        panel.allowedContentTypes = [.json]
-        panel.isExtensionHidden = false
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            do {
-                try result.data.write(to: url)
-                if !result.skippedLargeKeys.isEmpty {
-                    let message: String
-                    if result.skippedLargeKeys == ["beautifyCustomBgImageData"] {
-                        message = L("Your custom Beautify background image was too large to include. Everything else was saved.")
-                    } else {
-                        message = L("A few large items were too big to include. Everything else was saved.")
-                    }
-                    self?.presentBackupInfo(title: L("Settings exported"), message: message)
-                }
-            } catch {
-                self?.presentBackupError(error, title: L("Export failed"))
-            }
-        }
-    }
-
-    @objc private func importSettingsClicked(_ sender: NSButton) {
-        guard let window = window else { return }
-        let panel = NSOpenPanel()
-        panel.title = L("Import Settings")
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            self?.confirmAndImport(from: url)
-        }
-    }
-
-    private func confirmAndImport(from url: URL) {
-        guard let window = window else { return }
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            presentBackupError(error, title: L("Import failed"))
-            return
-        }
-
-        let confirm = NSAlert()
-        confirm.messageText = L("Replace your current settings?")
-        confirm.informativeText = L("Importing will replace your current preferences with the ones in this file. Your save folder, upload credentials, and screenshot history are kept. This cannot be undone.")
-        confirm.addButton(withTitle: L("Import"))
-        confirm.addButton(withTitle: L("Cancel"))
-        confirm.alertStyle = .warning
-        confirm.beginSheetModal(for: window) { [weak self] resp in
-            guard resp == .alertFirstButtonReturn else { return }
-            self?.performImport(data)
-        }
-    }
-
-    private func performImport(_ data: Data) {
-        let result: SettingsPortability.ImportResult
-        do {
-            result = try SettingsPortability.importData(data)
-        } catch {
-            presentBackupError(error, title: L("Import failed"))
-            return
-        }
-
-        // Re-apply the cheap live side-effects immediately; everything else takes effect on relaunch.
-        (NSApp.delegate as? AppDelegate)?.reapplySettingsAfterImport()
-
-        // Rebuild this window's controls so the visible tabs reflect the imported values.
-        rebuildAllTabsAfterImport()
-
-        let alert = NSAlert()
-        alert.messageText = L("Settings imported")
-        alert.informativeText = String(format: L("%d settings were applied. Relaunch macshot to apply all changes."), result.appliedCount)
-        alert.addButton(withTitle: L("Relaunch Now"))
-        alert.addButton(withTitle: L("Later"))
-        guard let window = window else { return }
-        alert.beginSheetModal(for: window) { resp in
-            guard resp == .alertFirstButtonReturn else { return }
-            AppDelegate.relaunchApp()
-        }
-    }
-
-    private func rebuildAllTabsAfterImport() {
-        let previouslySelected = currentTabID
-        tabContentViews.removeAll()
-        tabContentViews["general"] = makeGeneralTabView()
-        tabContentViews["capture"] = makeCaptureTabView()
-        tabContentViews["shortcuts"] = makeShortcutsTabView()
-        tabContentViews["tools"] = makeToolsTabView()
-        tabContentViews["recording"] = makeRecordingTabView()
-        #if !OFFLINE
-        tabContentViews["uploads"] = makeUploadsTabView()
-        #endif
-        tabContentViews["about"] = makeAboutTabView()
-        showTab(id: previouslySelected)
-    }
-
-    @objc private func revealSettingsFileClicked(_ sender: NSButton) {
-        let prefsDir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Preferences", isDirectory: true)
-        let bundleID = Bundle.main.bundleIdentifier ?? "com.sw33tlie.macshot.macshot"
-        let plist = prefsDir.appendingPathComponent("\(bundleID).plist")
-        if FileManager.default.fileExists(atPath: plist.path) {
-            NSWorkspace.shared.activateFileViewerSelecting([plist])
-        } else {
-            NSWorkspace.shared.open(prefsDir)
-        }
-    }
-
-    private func presentBackupError(_ error: Error, title: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = error.localizedDescription
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: L("OK"))
-        if let window = window { alert.beginSheetModal(for: window, completionHandler: nil) }
-        else { alert.runModal() }
-    }
-
-    private func presentBackupInfo(title: String, message: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: L("OK"))
-        if let window = window { alert.beginSheetModal(for: window, completionHandler: nil) }
-        else { alert.runModal() }
     }
 
     // MARK: - Capture Tab
@@ -990,37 +741,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(orderNote))
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
-        // ── Translation ──────────────────────────────────────
-        if TranslationService.appleTranslationAvailable {
-            stack.addArrangedSubview(sectionHeader(L("Translation")))
-            stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-            let translationProviderPopup = NSPopUpButton()
-            translationProviderPopup.addItems(withTitles: [
-                L("Apple (on-device)"),
-                L("Google Translate"),
-            ])
-            translationProviderPopup.selectItem(at: TranslationService.provider == .apple ? 0 : 1)
-            translationProviderPopup.target = self
-            translationProviderPopup.action = #selector(translationProviderChanged(_:))
-            stack.addArrangedSubview(labeledRow(L("Engine:"), controls: [translationProviderPopup]))
-            stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
-            let providerNote = NSTextField(wrappingLabelWithString: L("Apple translation is faster and works offline. Google Translate supports more languages."))
-            providerNote.font = NSFont.systemFont(ofSize: 10)
-            providerNote.textColor = .secondaryLabelColor
-            stack.addArrangedSubview(indented(providerNote))
-            stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
-            let downloadLink = NSButton(title: L("Download language packs in System Settings…"), target: self, action: #selector(openTranslationSettings))
-            downloadLink.bezelStyle = .inline
-            downloadLink.isBordered = false
-            downloadLink.contentTintColor = .linkColor
-            downloadLink.font = NSFont.systemFont(ofSize: 10)
-            stack.addArrangedSubview(indented(downloadLink))
-            stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
-        }
-
         // ── Menu Bar Order ──────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Menu Bar Order")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
@@ -1233,14 +953,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(sectionHeader(L("Overlay / Editor Shortcuts")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
 
-        showToolShortcutsInTooltipsCheckbox = NSButton(
-            checkboxWithTitle: L("Show shortcuts in tooltips"),
-            target: self,
-            action: #selector(showToolShortcutsInTooltipsChanged(_:)))
-        stack.addArrangedSubview(indented(showToolShortcutsInTooltipsCheckbox))
-        stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
-
-        for action in ToolShortcutManager.Action.allCases {
+        for action in ToolShortcutManager.Action.allCases where !action.isAnnotationTool {
             let field = NSTextField()
             field.isEditable = false
             field.isSelectable = false
@@ -1419,10 +1132,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stopToolShortcutRecording()
         ToolShortcutManager.setKey(action.defaultKey, for: action)
         toolShortcutFields[action]?.stringValue = ToolShortcutManager.displayString(for: action)
-    }
-
-    @objc private func showToolShortcutsInTooltipsChanged(_ sender: NSButton) {
-        UserDefaults.standard.set(sender.state == .on, forKey: "showToolShortcutsInTooltips")
     }
 
     private func stopToolShortcutRecording() {
@@ -1707,201 +1416,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         return scroll
     }
 
-    #if !OFFLINE
-    // MARK: - Uploads Tab
-
-    private func makeUploadsTabView() -> NSView {
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.borderType = .noBorder
-        scroll.drawsBackground = false
-        scroll.autoresizingMask = [.width, .height]
-
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 16, right: 20)
-
-        // ── Upload Provider ──
-        stack.addArrangedSubview(sectionHeader(L("Upload Provider")))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        providerPopup = NSPopUpButton()
-        providerPopup.addItems(withTitles: [L("imgbb (images only)"), L("Google Drive (images + videos)"), L("S3-Compatible (images + videos)")])
-        let currentProvider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
-        switch currentProvider {
-        case "gdrive": providerPopup.selectItem(at: 1)
-        case "s3": providerPopup.selectItem(at: 2)
-        default: providerPopup.selectItem(at: 0)
-        }
-        providerPopup.target = self
-        providerPopup.action = #selector(uploadProviderChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Provider:"), controls: [providerPopup]))
-        stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
-
-        // ── Google Drive ──
-        stack.addArrangedSubview(sectionHeader(L("Google Drive")))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        gdriveStatusLabel = NSTextField(labelWithString: "")
-        gdriveStatusLabel.font = NSFont.systemFont(ofSize: 11)
-        gdriveStatusLabel.textColor = .secondaryLabelColor
-        updateGDriveStatus()
-
-        gdriveSignInBtn = NSButton(title: L("Sign In with Google"), target: self, action: #selector(gdriveSignInTapped(_:)))
-        gdriveSignInBtn.bezelStyle = .rounded
-        updateGDriveButton()
-
-        stack.addArrangedSubview(labeledRow(L("Account:"), controls: [gdriveStatusLabel]))
-        stack.addArrangedSubview(indented(gdriveSignInBtn))
-        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
-        let gdriveNote = NSTextField(wrappingLabelWithString: L("Files are uploaded to a \"macshot\" folder in your Google Drive. Everything stays private — nothing is shared publicly."))
-        gdriveNote.font = NSFont.systemFont(ofSize: 10)
-        gdriveNote.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(indented(gdriveNote))
-        stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
-
-        // ── S3-Compatible ──
-        stack.addArrangedSubview(sectionHeader(L("S3-Compatible Storage")))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        s3EndpointField = NSTextField()
-        s3EndpointField.placeholderString = "https://abc123.r2.cloudflarestorage.com"
-        s3EndpointField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        s3EndpointField.stringValue = UserDefaults.standard.string(forKey: "s3Endpoint") ?? ""
-        s3EndpointField.target = self
-        s3EndpointField.action = #selector(s3FieldChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Endpoint:"), controls: [s3EndpointField]))
-
-        s3RegionField = NSTextField()
-        s3RegionField.placeholderString = "auto"
-        s3RegionField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        s3RegionField.stringValue = UserDefaults.standard.string(forKey: "s3Region") ?? "auto"
-        s3RegionField.target = self
-        s3RegionField.action = #selector(s3FieldChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Region:"), controls: [s3RegionField]))
-
-        s3BucketField = NSTextField()
-        s3BucketField.placeholderString = "my-bucket"
-        s3BucketField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        s3BucketField.stringValue = UserDefaults.standard.string(forKey: "s3Bucket") ?? ""
-        s3BucketField.target = self
-        s3BucketField.action = #selector(s3FieldChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Bucket:"), controls: [s3BucketField]))
-
-        s3AccessKeyField = NSTextField()
-        s3AccessKeyField.placeholderString = "AKIAIOSFODNN7EXAMPLE"
-        s3AccessKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        s3AccessKeyField.stringValue = UserDefaults.standard.string(forKey: "s3AccessKeyID") ?? ""
-        s3AccessKeyField.target = self
-        s3AccessKeyField.action = #selector(s3FieldChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Access Key:"), controls: [s3AccessKeyField]))
-
-        s3SecretKeyField = NSSecureTextField()
-        s3SecretKeyField.placeholderString = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-        s3SecretKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        s3SecretKeyField.stringValue = UserDefaults.standard.string(forKey: "s3SecretAccessKey") ?? ""
-        s3SecretKeyField.target = self
-        s3SecretKeyField.action = #selector(s3FieldChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Secret Key:"), controls: [s3SecretKeyField]))
-
-        s3PublicURLField = NSTextField()
-        s3PublicURLField.placeholderString = "https://cdn.example.com"
-        s3PublicURLField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        s3PublicURLField.stringValue = UserDefaults.standard.string(forKey: "s3PublicURLBase") ?? ""
-        s3PublicURLField.target = self
-        s3PublicURLField.action = #selector(s3FieldChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Public URL:"), controls: [s3PublicURLField]))
-        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
-        let publicURLNote = NSTextField(wrappingLabelWithString: L("Base URL for public access. If empty, the S3 endpoint URL is used (may not be publicly accessible)."))
-        publicURLNote.font = NSFont.systemFont(ofSize: 10)
-        publicURLNote.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(indented(publicURLNote))
-
-        s3PathPrefixField = NSTextField()
-        s3PathPrefixField.placeholderString = "screenshots/"
-        s3PathPrefixField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        s3PathPrefixField.stringValue = UserDefaults.standard.string(forKey: "s3PathPrefix") ?? ""
-        s3PathPrefixField.target = self
-        s3PathPrefixField.action = #selector(s3FieldChanged(_:))
-        stack.addArrangedSubview(labeledRow(L("Path Prefix:"), controls: [s3PathPrefixField]))
-        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
-
-        s3TestBtn = NSButton(title: L("Test Connection"), target: self, action: #selector(s3TestTapped(_:)))
-        s3TestBtn.bezelStyle = .rounded
-
-        s3StatusLabel = NSTextField(labelWithString: "")
-        s3StatusLabel.font = NSFont.systemFont(ofSize: 11)
-        s3StatusLabel.textColor = .secondaryLabelColor
-        s3StatusLabel.lineBreakMode = .byTruncatingTail
-
-        let testRow = NSStackView(views: [s3TestBtn, s3StatusLabel])
-        testRow.orientation = .horizontal
-        testRow.spacing = 8
-        stack.addArrangedSubview(indented(testRow))
-        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
-        let s3Note = NSTextField(wrappingLabelWithString: L("Works with AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces, Backblaze B2, and other S3-compatible services. Supports images and videos."))
-        s3Note.font = NSFont.systemFont(ofSize: 10)
-        s3Note.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(indented(s3Note))
-        stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
-
-        // ── imgbb ──
-        stack.addArrangedSubview(sectionHeader("imgbb"))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        imgbbKeyField = NSTextField()
-        imgbbKeyField.placeholderString = L("Leave empty to use default")
-        imgbbKeyField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        imgbbKeyField.target = self
-        imgbbKeyField.action = #selector(imgbbKeyChanged(_:))
-        if let key = UserDefaults.standard.string(forKey: "imgbbAPIKey") {
-            imgbbKeyField.stringValue = key
-        }
-
-        stack.addArrangedSubview(labeledRow(L("API key:"), controls: [imgbbKeyField]))
-        stack.setCustomSpacing(4, after: stack.arrangedSubviews.last!)
-
-        let imgbbNote = NSTextField(wrappingLabelWithString: L("A shared key is included — get your own free key at imgbb.com/api if you hit rate limits. Images only (no video support)."))
-        imgbbNote.font = NSFont.systemFont(ofSize: 10)
-        imgbbNote.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(indented(imgbbNote))
-        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
-
-        // ── Upload History ──
-        stack.addArrangedSubview(sectionHeader(L("Upload History")))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        // Placeholder for upload history rows
-        let historyContainer = NSStackView()
-        historyContainer.orientation = .vertical
-        historyContainer.alignment = .width
-        historyContainer.spacing = 6
-        historyContainer.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(historyContainer)
-        // Stretch to full stack width
-        historyContainer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
-        self.uploadsStack = historyContainer
-
-        let clipView = scroll.contentView
-        scroll.documentView = stack
-
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: clipView.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
-        ])
-
-        return scroll
-    }
-    #endif
-
     // MARK: - About Tab
 
     private func makeAboutTabView() -> NSView {
@@ -1953,14 +1467,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(desc)
         stack.setCustomSpacing(20, after: desc)
 
-        #if OFFLINE
-        let offlineNote = NSTextField(wrappingLabelWithString: L("Offline build: upload and cloud storage integrations are removed. Update checks may still connect to MacShot's update server. Screenshots and recordings stay local unless you share or save them yourself."))
-        offlineNote.font = NSFont.systemFont(ofSize: 12)
-        offlineNote.textColor = .secondaryLabelColor
-        offlineNote.alignment = .center
-        stack.addArrangedSubview(offlineNote)
-        stack.setCustomSpacing(20, after: offlineNote)
-        #endif
 
         // License
         let license = NSTextField(labelWithString: L("Licensed under the GPLv3"))
@@ -2045,198 +1551,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             }
         }
     }
-
-    #if !OFFLINE
-    private func updateGDriveStatus() {
-        if GoogleDriveUploader.shared.isSignedIn {
-            gdriveStatusLabel?.stringValue = GoogleDriveUploader.shared.userEmail ?? L("Signed in")
-            gdriveStatusLabel?.textColor = .labelColor
-        } else {
-            gdriveStatusLabel?.stringValue = L("Not signed in")
-            gdriveStatusLabel?.textColor = .secondaryLabelColor
-        }
-    }
-
-    private func updateGDriveButton() {
-        if GoogleDriveUploader.shared.isSignedIn {
-            gdriveSignInBtn?.title = L("Sign Out")
-        } else {
-            gdriveSignInBtn?.title = L("Sign In with Google")
-        }
-    }
-
-    @objc private func uploadProviderChanged(_ sender: NSPopUpButton) {
-        let provider: String
-        switch sender.indexOfSelectedItem {
-        case 1: provider = "gdrive"
-        case 2: provider = "s3"
-        default: provider = "imgbb"
-        }
-        UserDefaults.standard.set(provider, forKey: "uploadProvider")
-    }
-
-    @objc private func gdriveSignInTapped(_ sender: NSButton) {
-        if GoogleDriveUploader.shared.isSignedIn {
-            GoogleDriveUploader.shared.signOut()
-            updateGDriveStatus()
-            updateGDriveButton()
-        } else {
-            GoogleDriveUploader.shared.signIn(from: window) { [weak self] success in
-                guard let self = self, success else {
-                    self?.updateGDriveStatus()
-                    self?.updateGDriveButton()
-                    return
-                }
-                self.window?.makeKeyAndOrderFront(nil)
-                self.updateGDriveButton()
-                // Fetch email then update status label
-                GoogleDriveUploader.shared.fetchUserEmail { [weak self] in
-                    self?.updateGDriveStatus()
-                }
-            }
-        }
-    }
-
-    @objc private func s3FieldChanged(_ sender: NSTextField) {
-        UserDefaults.standard.set(s3EndpointField.stringValue, forKey: "s3Endpoint")
-        UserDefaults.standard.set(s3RegionField.stringValue, forKey: "s3Region")
-        UserDefaults.standard.set(s3BucketField.stringValue, forKey: "s3Bucket")
-        UserDefaults.standard.set(s3AccessKeyField.stringValue, forKey: "s3AccessKeyID")
-        UserDefaults.standard.set(s3SecretKeyField.stringValue, forKey: "s3SecretAccessKey")
-        UserDefaults.standard.set(s3PublicURLField.stringValue, forKey: "s3PublicURLBase")
-        UserDefaults.standard.set(s3PathPrefixField.stringValue, forKey: "s3PathPrefix")
-    }
-
-    @objc private func s3TestTapped(_ sender: NSButton) {
-        // Save current field values first
-        s3FieldChanged(s3EndpointField)
-
-        guard S3Uploader.shared.isConfigured else {
-            s3StatusLabel.stringValue = L("Fill in endpoint, bucket, and credentials first")
-            s3StatusLabel.textColor = .systemOrange
-            return
-        }
-
-        s3TestBtn.isEnabled = false
-        s3StatusLabel.stringValue = L("Testing...")
-        s3StatusLabel.textColor = .secondaryLabelColor
-
-        // Upload a tiny test file
-        let testData = Data("macshot connection test".utf8)
-        let testKey = ".macshot_test_\(UUID().uuidString.prefix(8)).txt"
-        S3Uploader.shared.upload(data: testData, filename: testKey, contentType: "text/plain") { [weak self] result in
-            guard let self = self else { return }
-            self.s3TestBtn.isEnabled = true
-            switch result {
-            case .success:
-                self.s3StatusLabel.stringValue = L("Connection successful!")
-                self.s3StatusLabel.textColor = .systemGreen
-            case .failure(let error):
-                self.s3StatusLabel.stringValue = error.localizedDescription
-                self.s3StatusLabel.textColor = .systemRed
-            }
-        }
-    }
-
-    private func reloadUploadsTab() {
-        guard let stack = uploadsStack else { return }
-        stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
-
-        let uploads = ((UserDefaults.standard.array(forKey: "imgbbUploads") as? [[String: String]]) ?? [])
-            .reversed() as [[String: String]]
-
-        if uploads.isEmpty {
-            let lbl = NSTextField(labelWithString: L("No uploads yet."))
-            lbl.font = NSFont.systemFont(ofSize: 13)
-            lbl.textColor = .secondaryLabelColor
-            lbl.alignment = .center
-            lbl.translatesAutoresizingMaskIntoConstraints = false
-            stack.addArrangedSubview(lbl)
-        } else {
-            for (i, upload) in uploads.enumerated() {
-                let row = makeUploadRow(index: uploads.count - i,
-                                        link: upload["link"] ?? "",
-                                        deleteURL: upload["deleteURL"] ?? "")
-                stack.addArrangedSubview(row)
-            }
-        }
-    }
-
-    private func makeUploadRow(index: Int, link: String, deleteURL: String) -> NSView {
-        let box = NSView()
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.wantsLayer = true
-        box.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.5).cgColor
-        box.layer?.cornerRadius = 6
-        box.layer?.borderWidth = 0.5
-        box.layer?.borderColor = NSColor.separatorColor.cgColor
-
-        let inner = NSStackView()
-        inner.orientation = .vertical
-        inner.alignment = .leading
-        inner.spacing = 6
-        inner.translatesAutoresizingMaskIntoConstraints = false
-        inner.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
-        box.addSubview(inner)
-
-        NSLayoutConstraint.activate([
-            inner.topAnchor.constraint(equalTo: box.topAnchor),
-            inner.leadingAnchor.constraint(equalTo: box.leadingAnchor),
-            inner.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-            inner.bottomAnchor.constraint(equalTo: box.bottomAnchor),
-        ])
-
-        inner.addArrangedSubview(urlRow(tag: "URL", value: link, copyKey: "link::\(link)"))
-        inner.addArrangedSubview(urlRow(tag: "DEL", value: deleteURL, copyKey: "link::\(deleteURL)"))
-
-        return box
-    }
-
-    private func urlRow(tag: String, value: String, copyKey: String) -> NSView {
-        let row = NSView()
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.heightAnchor.constraint(equalToConstant: 24).isActive = true
-
-        let tagLbl = NSTextField(labelWithString: tag)
-        tagLbl.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-        tagLbl.textColor = .secondaryLabelColor
-        tagLbl.translatesAutoresizingMaskIntoConstraints = false
-
-        let field = NSTextField(labelWithString: value)
-        field.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        field.textColor = tag == "URL" ? .labelColor : .secondaryLabelColor
-        field.lineBreakMode = .byTruncatingMiddle
-        field.isSelectable = true
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        let btn = NSButton(title: L("Copy"), target: self, action: #selector(copyUploadURL(_:)))
-        btn.bezelStyle = .rounded
-        btn.font = NSFont.systemFont(ofSize: 11)
-        btn.identifier = NSUserInterfaceItemIdentifier(copyKey)
-        btn.translatesAutoresizingMaskIntoConstraints = false
-
-        row.addSubview(tagLbl)
-        row.addSubview(field)
-        row.addSubview(btn)
-
-        NSLayoutConstraint.activate([
-            tagLbl.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            tagLbl.widthAnchor.constraint(equalToConstant: 34),
-            tagLbl.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-
-            btn.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-            btn.widthAnchor.constraint(equalToConstant: 52),
-            btn.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-
-            field.leadingAnchor.constraint(equalTo: tagLbl.trailingAnchor, constant: 6),
-            field.trailingAnchor.constraint(equalTo: btn.leadingAnchor, constant: -8),
-            field.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-        ])
-
-        return row
-    }
-    #endif
 
     // MARK: - Layout helpers
 
@@ -2424,7 +1738,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         snapGuidesCheckbox.state = snapGuides ? .on : .off
         let boundarySnap = UserDefaults.standard.object(forKey: "boundarySnapEnabled") as? Bool ?? true
         boundarySnapCheckbox.state = boundarySnap ? .on : .off
-        showToolShortcutsInTooltipsCheckbox.state = UserDefaults.standard.bool(forKey: "showToolShortcutsInTooltips") ? .on : .off
 
         captureCursorCheckbox.state = UserDefaults.standard.bool(forKey: "captureCursor") ? .on : .off
         doubleClickToCopyCheckbox.state = (UserDefaults.standard.object(forKey: "doubleClickToCopy") as? Bool ?? true) ? .on : .off
@@ -2440,9 +1753,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         betaUpdateCheckbox.state = UserDefaults.standard.bool(forKey: "betaUpdatesEnabled") ? .on : .off
 
-        accentColorWell.color = ToolbarLayout.accentColor
-        iconColorWell.color = ToolbarLayout.iconColor
-        bgColorWell.color = ToolbarLayout.bgColor
 
         let historySize = UserDefaults.standard.object(forKey: "historySize") as? Int ?? 10
         historySizeField.integerValue = historySize
@@ -2472,10 +1782,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         downscaleRetinaCheckbox.state = ImageEncoder.downscaleRetina ? .on : .off
         updateQualityVisibility()
-
-        #if !OFFLINE
-        imgbbKeyField.stringValue = UserDefaults.standard.string(forKey: "imgbbAPIKey") ?? ""
-        #endif
 
         // Recording
         let recFPS = UserDefaults.standard.integer(forKey: "recordingFPS")
@@ -2640,13 +1946,7 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     @objc private func downscaleRetinaChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "downscaleRetina")
     }
-    #if !OFFLINE
-    @objc private func imgbbKeyChanged(_ sender: NSTextField) {
-        let key = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if key.isEmpty { UserDefaults.standard.removeObject(forKey: "imgbbAPIKey") }
-        else { UserDefaults.standard.set(key, forKey: "imgbbAPIKey") }
-    }
-    #endif
+
     @objc private func historySizeChanged(_ sender: NSStepper) {
         historySizeField.integerValue = sender.integerValue
         UserDefaults.standard.set(sender.integerValue, forKey: "historySize")
@@ -2744,115 +2044,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         if sender.state == .on { if !enabled.contains(sender.tag) { enabled.append(sender.tag) } }
         else { enabled.removeAll { $0 == sender.tag } }
         UserDefaults.standard.set(enabled, forKey: key)
-    }
-    @objc private func accentColorChanged(_ sender: NSColorWell) {
-        ToolbarLayout.saveAccentColor(sender.color)
-        notifyToolbarColorChange()
-        updateThemePresetSelection()
-    }
-    @objc private func iconColorChanged(_ sender: NSColorWell) {
-        ToolbarLayout.saveIconColor(sender.color)
-        notifyToolbarColorChange()
-        updateThemePresetSelection()
-    }
-    @objc private func bgColorChanged(_ sender: NSColorWell) {
-        ToolbarLayout.saveBgColor(sender.color)
-        notifyToolbarColorChange()
-        updateThemePresetSelection()
-    }
-    // MARK: - Theme presets
-
-    private struct ThemePreset {
-        let name: String
-        let accent: NSColor
-        let icon: NSColor
-        let bg: NSColor
-
-        static let all: [ThemePreset] = [
-            ThemePreset(name: "Default",
-                        accent: ToolbarLayout.defaultAccentColor,
-                        icon:   ToolbarLayout.defaultIconColor,
-                        bg:     ToolbarLayout.defaultBgColor),
-            ThemePreset(name: "Classic",
-                        accent: NSColor(calibratedRed: 0.00, green: 0.48, blue: 1.00, alpha: 1.0),
-                        icon:   .white,
-                        bg:     NSColor(white: 0.12, alpha: 1.0)),
-            ThemePreset(name: "Ocean",
-                        accent: NSColor(calibratedRed: 0.20, green: 0.70, blue: 0.75, alpha: 1.0),
-                        icon:   .white,
-                        bg:     NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.18, alpha: 1.0)),
-            ThemePreset(name: "Sunset",
-                        accent: NSColor(calibratedRed: 1.00, green: 0.55, blue: 0.20, alpha: 1.0),
-                        icon:   .white,
-                        bg:     NSColor(calibratedRed: 0.15, green: 0.10, blue: 0.12, alpha: 1.0)),
-            ThemePreset(name: "Forest",
-                        accent: NSColor(calibratedRed: 0.30, green: 0.75, blue: 0.45, alpha: 1.0),
-                        icon:   .white,
-                        bg:     NSColor(calibratedRed: 0.08, green: 0.14, blue: 0.10, alpha: 1.0)),
-            ThemePreset(name: "Mono",
-                        accent: NSColor(white: 0.30, alpha: 1.0),
-                        icon:   .white,
-                        bg:     NSColor(white: 0.10, alpha: 1.0)),
-        ]
-    }
-
-    private func makeColorColumn(well: NSColorWell, caption: String) -> NSView {
-        let label = NSTextField(labelWithString: caption)
-        label.font = NSFont.systemFont(ofSize: 11)
-        label.textColor = .secondaryLabelColor
-        label.alignment = .center
-
-        let col = NSStackView(views: [well, label])
-        col.orientation = .vertical
-        col.alignment = .centerX
-        col.spacing = 4
-        col.translatesAutoresizingMaskIntoConstraints = false
-        return col
-    }
-
-    @objc private func themePresetChanged(_ sender: NSPopUpButton) {
-        let idx = sender.indexOfSelectedItem
-        guard idx < ThemePreset.all.count else { return } // "Custom" — no-op
-        applyThemePreset(ThemePreset.all[idx])
-    }
-
-    private func applyThemePreset(_ preset: ThemePreset) {
-        ToolbarLayout.saveAccentColor(preset.accent)
-        ToolbarLayout.saveIconColor(preset.icon)
-        ToolbarLayout.saveBgColor(preset.bg)
-        accentColorWell.color = preset.accent
-        iconColorWell.color = preset.icon
-        bgColorWell.color = preset.bg
-        notifyToolbarColorChange()
-        updateThemePresetSelection()
-    }
-
-    private func updateThemePresetSelection() {
-        guard let popup = themePresetPopup else { return }
-        let current = (ToolbarLayout.accentColor, ToolbarLayout.iconColor, ToolbarLayout.bgColor)
-        for (i, preset) in ThemePreset.all.enumerated() {
-            if colorsClose(current.0, preset.accent) &&
-               colorsClose(current.1, preset.icon) &&
-               colorsClose(current.2, preset.bg) {
-                popup.selectItem(at: i)
-                return
-            }
-        }
-        // No match — select "Custom" (the last item)
-        popup.selectItem(at: ThemePreset.all.count)
-    }
-
-    /// Compare two NSColors in sRGB with a small tolerance (color picker rounding).
-    private func colorsClose(_ a: NSColor, _ b: NSColor) -> Bool {
-        guard let x = a.usingColorSpace(.sRGB), let y = b.usingColorSpace(.sRGB) else { return false }
-        let tol: CGFloat = 0.01
-        return abs(x.redComponent - y.redComponent) < tol
-            && abs(x.greenComponent - y.greenComponent) < tol
-            && abs(x.blueComponent - y.blueComponent) < tol
-            && abs(x.alphaComponent - y.alphaComponent) < tol
-    }
-    private func notifyToolbarColorChange() {
-        NotificationCenter.default.post(name: .toolbarColorsDidChange, object: nil)
     }
     @objc private func copyUploadURL(_ sender: NSButton) {
         guard let id = sender.identifier?.rawValue, id.hasPrefix("link::") else { return }
@@ -3100,10 +2291,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
     @objc private func betaUpdateChanged(_ sender: NSButton) {
         UserDefaults.standard.set(sender.state == .on, forKey: "betaUpdatesEnabled")
-    }
-
-    @objc private func translationProviderChanged(_ sender: NSPopUpButton) {
-        TranslationService.provider = sender.indexOfSelectedItem == 0 ? .apple : .google
     }
 
     @objc private func openTranslationSettings() {

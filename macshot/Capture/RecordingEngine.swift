@@ -116,11 +116,7 @@ final class RecordingEngine: NSObject {
         pauseStartTime = nil
         state = .recording
         writerSession?.resume(addingPausedDuration: pausedFor)
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            self.elapsedSeconds += 1
-            self.onProgress?(self.elapsedSeconds)
-        }
+        startProgressTimer()
         onPauseChanged?(false)
     }
 
@@ -234,11 +230,7 @@ final class RecordingEngine: NSObject {
 
             await MainActor.run {
                 self.elapsedSeconds = 0
-                self.progressTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                    guard let self = self else { return }
-                    self.elapsedSeconds += 1
-                    self.onProgress?(self.elapsedSeconds)
-                }
+                self.startProgressTimer()
             }
 
         } catch {
@@ -316,6 +308,22 @@ final class RecordingEngine: NSObject {
         micDelegate = nil
     }
 
+    private func startProgressTimer() {
+        progressTimer?.invalidate()
+        progressTimer = Timer.scheduledTimer(
+            timeInterval: 1.0,
+            target: self,
+            selector: #selector(progressTimerDidFire(_:)),
+            userInfo: nil,
+            repeats: true
+        )
+    }
+
+    @objc private func progressTimerDidFire(_ timer: Timer) {
+        elapsedSeconds += 1
+        onProgress?(elapsedSeconds)
+    }
+
 
     // MARK: - Output URL
 
@@ -353,10 +361,13 @@ final class RecordingEngine: NSObject {
 
 // MARK: - SCStreamOutput
 
-private class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+/// ScreenCaptureKit invokes this delegate on the sampleHandlerQueue supplied to
+/// SCStream, not on MainActor. Keep the whole adapter outside the project's
+/// default MainActor isolation.
+private nonisolated final class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     var onFrame: ((CVPixelBuffer, CMTime) -> Void)?
     var onAudioSample: ((CMSampleBuffer) -> Void)?
-    var onStopped: (() -> Void)?
+    var onStopped: (@MainActor @Sendable () -> Void)?
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         switch type {
@@ -366,21 +377,27 @@ private class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate 
             onFrame?(pixelBuffer, pts)
         case .audio:
             onAudioSample?(sampleBuffer)
+        case .microphone:
+            // The app currently captures the selected microphone through
+            // AVCaptureSession, not SCStream, so this output type is not added.
+            break
         @unknown default:
             break
         }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        DispatchQueue.main.async { [weak self] in
-            self?.onStopped?()
+        let stopped = onStopped
+        DispatchQueue.main.async {
+            stopped?()
         }
     }
 }
 
 // MARK: - Mic AVCaptureAudioDataOutput delegate
 
-private class MicCaptureDelegate: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+/// AVCapture invokes this delegate on `macshot.recording`.
+private nonisolated final class MicCaptureDelegate: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     var onSample: ((CMSampleBuffer) -> Void)?
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -393,7 +410,7 @@ private class MicCaptureDelegate: NSObject, AVCaptureAudioDataOutputSampleBuffer
 private extension CMSampleBuffer {
     /// Create a copy of this audio sample buffer with timestamps shifted back
     /// by the given pause duration, so the output has no time gaps.
-    func adjustingTime(by pauseDuration: TimeInterval) -> CMSampleBuffer? {
+    nonisolated func adjustingTime(by pauseDuration: TimeInterval) -> CMSampleBuffer? {
         guard pauseDuration > 0 else { return self }
         let offset = CMTimeMakeWithSeconds(pauseDuration, preferredTimescale: 44100)
         let pts = CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(self), offset)
@@ -419,7 +436,10 @@ private extension CMSampleBuffer {
 /// nonisolated; it's compared on the recording queue, not the main actor.
 private enum MP4WriterMode: Int, Sendable { case recording, paused, finishing, finished }
 
-private final class MP4WriterSession: @unchecked Sendable {
+/// This is deliberately not MainActor-isolated. Every mutable member is
+/// confined to `queue`, and all entry points either assert that queue or enqueue
+/// their work onto it.
+private nonisolated final class MP4WriterSession: @unchecked Sendable {
     let queue: DispatchQueue
     private var mode: MP4WriterMode = .recording
     private var pauseOffset: TimeInterval = 0
@@ -575,6 +595,11 @@ private final class MP4WriterSession: @unchecked Sendable {
                     // Read writer status/error back ON the queue (the only place
                     // that touches the writer) rather than in this callback thread.
                     self.queue.async {
+                        guard let writer = self.assetWriter else {
+                            self.tearDown()
+                            cont.resume(throwing: CocoaError(.fileWriteUnknown))
+                            return
+                        }
                         let status = writer.status
                         let error = writer.error
                         let frames = self.frameCount
