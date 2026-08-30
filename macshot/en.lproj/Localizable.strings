@@ -25,7 +25,6 @@
 "Record Area" = "Record Area";
 "Record Screen" = "Record Screen";
 "Settings..." = "Settings...";
-"Check for Updates..." = "Check for Updates...";
 "Quit macshot" = "Quit macshot";
 "No recent captures" = "No recent captures";
 "Clear History" = "Clear History";
@@ -214,8 +213,6 @@
 "Use window title in saved filename" = "Use window title in saved filename";
 "Hide menu bar icon" = "Hide menu bar icon";
 "Hotkeys still work. To show the icon again, re-launch macshot." = "Hotkeys still work. To show the icon again, re-launch macshot.";
-"Check for updates automatically" = "Check for updates automatically";
-"Check for beta updates" = "Check for beta updates";
 "Thumbnail" = "Thumbnail";
 "  Dismiss after:" = "  Dismiss after:";
 "seconds before auto-dismiss (0 = never)" = "seconds before auto-dismiss (0 = never)";

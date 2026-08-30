@@ -26,7 +26,6 @@
 "Record Area" = "錄製區域";
 "Record Screen" = "錄製螢幕";
 "Preferences..." = "偏好設定⋯";
-"Check for Updates..." = "檢查更新⋯";
 "Quit macshot" = "結束 macshot";
 "No recent captures" = "沒有最近的擷取";
 "Clear History" = "清除歷史記錄";
@@ -228,8 +227,6 @@
 "Choose the order of capture actions in the macshot menu bar menu." = "選擇 macshot 選單列選單中擷取動作的順序。";
 "Move up" = "上移";
 "Move down" = "下移";
-"Check for updates automatically" = "自動檢查更新";
-"Check for beta updates" = "檢查測試版更新";
 "Thumbnail" = "縮圖";
 "  Dismiss after:" = "  自動關閉：";
 "seconds before auto-dismiss (0 = never)" = "秒後自動關閉（0 = 永不）";
@@ -529,7 +526,7 @@
 "Download language packs in System Settings…" = "在系統設定中下載語言套件⋯";
 "Configure S3 in Settings" = "在設定中設定 S3";
 "Sign in to Google Drive in Settings" = "在設定中登入 Google Drive";
-"Offline build: upload and cloud storage integrations are removed. Update checks may still connect to MacShot's update server. Screenshots and recordings stay local unless you share or save them yourself." = "離線版本：已移除上傳和雲端儲存整合。檢查更新時可能仍會連接到 MacShot 的更新伺服器。除非你自行分享或儲存，否則截圖和錄製內容只會保留在本機。";
+"Offline build: upload and cloud storage integrations are removed. Screenshots and recordings stay local unless you share or save them yourself." = "離線版本：已移除上傳和雲端儲存整合。除非你自行分享或儲存，否則截圖和錄製內容只會保留在本機。";
 "Position:" = "位置：";
 "  Position:" = "  位置：";
 "Size:" = "大小：";

@@ -26,7 +26,6 @@
 "Record Area" = "エリアを録画";
 "Record Screen" = "画面を録画";
 "Preferences..." = "環境設定...";
-"Check for Updates..." = "アップデートを確認...";
 "Quit macshot" = "macOS ScreenShot を終了";
 "No recent captures" = "最近のキャプチャはありません";
 "Clear History" = "履歴を消去";
@@ -206,8 +205,6 @@
 "Choose the order of capture actions in the macshot menu bar menu." = "macOS ScreenShot メニューバーメニューでのキャプチャアクションの順序を選択します。";
 "Move up" = "上へ移動";
 "Move down" = "下へ移動";
-"Check for updates automatically" = "自動的にアップデートを確認";
-"Check for beta updates" = "ベータアップデートを確認";
 "Thumbnail" = "サムネイル";
 "  Dismiss after:" = "  自動非表示:";
 "seconds before auto-dismiss (0 = never)" = "秒後に自動非表示 (0 = 無効)";
@@ -476,7 +473,7 @@
 
 /* New strings */
 "Settings" = "設定";
-"Offline build: upload and cloud storage integrations are removed. Update checks may still connect to MacShot's update server. Screenshots and recordings stay local unless you share or save them yourself." = "オフラインビルド：アップロードおよびクラウドストレージ連携は削除されています。アップデートの確認では、MacShotのアップデートサーバーに接続することがあります。スクリーンショットと録画は、自分で共有または保存しない限りローカルに保持されます。";
+"Offline build: upload and cloud storage integrations are removed. Screenshots and recordings stay local unless you share or save them yourself." = "オフラインビルド：アップロードおよびクラウドストレージ連携は削除されています。スクリーンショットと録画は、自分で共有または保存しない限りローカルに保持されます。";
 "Settings..." = "設定...";
 "macOS ScreenShot Settings" = "macOS ScreenShot 設定";
 "Also open in Editor" = "エディタでも開く";
