@@ -7751,7 +7751,7 @@ class OverlayView: NSView {
 
         let overlay = WebcamOverlay(screen: screen)
         let position = WebcamPosition(rawValue: UserDefaults.standard.string(forKey: "webcamPosition") ?? "bottomRight") ?? .bottomRight
-        let size = WebcamSize(rawValue: UserDefaults.standard.string(forKey: "webcamSize") ?? "medium") ?? .medium
+        let size = WebcamSize.savedPoints
         let shape = WebcamShape(rawValue: UserDefaults.standard.string(forKey: "webcamShape") ?? "circle") ?? .circle
 
         let screenOrigin = screen.frame.origin
@@ -7794,7 +7794,7 @@ class OverlayView: NSView {
         guard let overlay = webcamSetupPreview,
               let screen = window?.screen ?? NSScreen.main else { return }
         let position = WebcamPosition(rawValue: UserDefaults.standard.string(forKey: "webcamPosition") ?? "bottomRight") ?? .bottomRight
-        let size = WebcamSize(rawValue: UserDefaults.standard.string(forKey: "webcamSize") ?? "medium") ?? .medium
+        let size = WebcamSize.savedPoints
         let shape = WebcamShape(rawValue: UserDefaults.standard.string(forKey: "webcamShape") ?? "circle") ?? .circle
         let screenOrigin = screen.frame.origin
         let screenRect = NSRect(
