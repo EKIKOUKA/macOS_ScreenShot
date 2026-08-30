@@ -1,5 +1,45 @@
 # Changelog
 
+## [4.2.2-beta.3] - 2026-08-29
+
+### Added
+
+- **Auto-adjust selection** — refine all four sides of a rough selection to nearby visual edges from the size presets panel or a configurable shortcut. (#317)
+- **Configurable Undo/Redo shortcuts** — customize, disable, or reset editor command shortcuts in Settings, with semantic key matching across keyboard layouts.
+
+### Changed
+
+- **Beautify controls** — the effect toggle is clearer, disabled controls reflect the current state, and webcam sizing now uses a continuous 80–480 px slider that stays within the recording area.
+
+### Fixed
+
+- Window captures preserve their native shadows.
+- The color sampler reads from the composited canvas and keeps its cursor stable over annotations.
+- Recording setup failures now stop their active ScreenCaptureKit stream instead of leaking work in `replayd`. (#367)
+- **Close Window** (Command-W) now routes through the standard File menu to the active window. (#364)
+- **Video editor Copy** writes playable MP4 data for Mail, Notes, and other paste targets while retaining safe fallbacks for MOV and large files. (#329, #337)
+
+## [4.2.2-beta.2] - 2026-08-12
+
+### Added
+
+- **Video text style panel** — selected text effects now expose font family, size, bold/italic, text/background colors, background style, glyph outline, and alignment controls with live paused-preview updates. Styles carry forward to new text segments and remain compatible with saved projects. (#307)
+- **Visible + Effect control** — video effects can be added from the toolbar at the playhead, with nearest-gap placement when the requested time is occupied. (#307)
+
+### Changed
+
+- **WYSIWYG video zoom editing** — zoom selections keep the video aspect ratio, remain within valid bounds, and match the region rendered by preview and export. (#301, #307)
+
+### Fixed
+
+- Transient text editors now own and discard their undo history, preventing Cmd+Z crashes after an editor closes.
+- Escape now cancels an in-progress scroll capture instead of finalizing it (#333).
+- Screenshot filename de-duplication can no longer overwrite an existing file after exhausting numbered names or during concurrent saves (#344).
+- **Video editor timecode rounding** — the timeline's tenths-of-a-second digit could read one low (e.g. 2.3s shown as "0:02.2") because it was truncated from a floating-point subtraction instead of rounded. Deriving minutes/seconds/tenths from a single rounded value fixes the digit and the boundary roll-over (1.999s now shows "0:02.0", not "0:01.9").
+- Built-in GIF exports now preserve playback speed for non-divisor frame-rate conversions and account for GIF centisecond delay rounding (#340).
+- MP4 exports now show persistent percentage progress and ignore duplicate Save/Copy actions while processing (#323).
+- Microphone capture now keeps a stable 48 kHz mono format when Bluetooth headsets switch audio profiles, preventing slowed and pitch-shifted recordings (#326).
+
 ## [4.2.2-beta.1] - 2026-07-11
 
 ### Added
@@ -11,6 +51,10 @@
 
 - **GIF export uses gifski when available** (app bundle, `/opt/homebrew/bin`, or `/usr/local/bin`) — encodes on all cores and streams frames to disk, so memory stays flat and long recordings no longer crash at finalize. Smaller, better-looking GIFs; falls back to the built-in encoder when gifski is absent. Thanks @anten-ka! (#295, #296)
 - GIF conversion runs at user-initiated priority instead of background — several times faster on Apple Silicon, where background QoS is confined to efficiency cores. (#296)
+
+### Fixed
+
+- **Video editor Copy** — copying an MP4 recording now writes playable video data to the clipboard instead of a sandboxed file URL that many apps reject. (#329)
 
 ## [4.2.1] - 2026-07-10
 

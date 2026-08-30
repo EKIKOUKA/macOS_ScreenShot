@@ -135,52 +135,43 @@ class ScreenshotHistory {
             return try? JSONEncoder().encode(editState)
         }()
 
-        // Move all expensive work off main thread: thumbnail, preview, PNG encoding, index save
+        // AppKit image objects are main-queue confined on current macOS. Realize
+        // the derived images and encode them before entering the file-I/O queue;
+        // calling NSImage.tiffRepresentation from that queue triggers AppKit's
+        // dispatch precondition and terminates the process.
+        let thumb = makeThumbnail(image: image, maxWidth: 36)
+        let preview = makePreview(image: image)
+        let imagePNGData = pngData(for: image)
+        let thumbPNGData = pngData(for: thumb)
+        let previewPNGData = pngData(for: preview)
+        let rawPNGData = rawImage.flatMap { pngData(for: $0) }
+
+        if let idx = entries.firstIndex(where: { $0.id == id }) {
+            entries[idx].thumbnail = thumb
+        }
+        saveIndex()
+
+        // Only immutable Data and file URLs cross onto the utility queue.
         let fileURL = historyDir.appendingPathComponent("\(id).\(ext)")
         let thumbURL = historyDir.appendingPathComponent("\(id)_thumb.png")
         let previewURL = historyDir.appendingPathComponent("\(id)_preview.png")
         let rawURL = historyDir.appendingPathComponent("\(id)_raw.png")
         let annURL = historyDir.appendingPathComponent("\(id)_annotations.json")
         let editURL = historyDir.appendingPathComponent("\(id)_edit.json")
-        let histDir = historyDir
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
-            let thumb = self.makeThumbnail(image: image, maxWidth: 36)
-            let preview = self.makePreview(image: image)
-
-            // Briefly hold the thumbnail in memory so the menu bar can render
-            // it before the disk write lands. Cleared once the disk file is
-            // safely on-disk — subsequent reads go through loadThumbnail's
-            // disk path so we don't pin every entry's bitmap forever.
-            DispatchQueue.main.async {
-                if let idx = self.entries.firstIndex(where: { $0.id == id }) {
-                    self.entries[idx].thumbnail = thumb
-                }
-                self.saveIndex()
-            }
-
-            // Write composited image
-            if let tiff = image.tiffRepresentation,
-               let bitmap = NSBitmapImageRep(data: tiff),
-               let imageData = bitmap.representation(using: .png, properties: [:]) {
+            if let imageData = imagePNGData {
                 try? imageData.write(to: fileURL, options: .atomic)
             }
-            if let thumbTiff = thumb.tiffRepresentation,
-               let thumbBitmap = NSBitmapImageRep(data: thumbTiff),
-               let thumbPng = thumbBitmap.representation(using: .png, properties: [:]) {
+            if let thumbPng = thumbPNGData {
                 try? thumbPng.write(to: thumbURL, options: .atomic)
             }
-            if let prevTiff = preview.tiffRepresentation,
-               let prevBitmap = NSBitmapImageRep(data: prevTiff),
-               let prevPng = prevBitmap.representation(using: .png, properties: [:]) {
+            if let prevPng = previewPNGData {
                 try? prevPng.write(to: previewURL, options: .atomic)
             }
 
             // Write raw image + annotations if available
-            if let raw = rawImage,
-               let rawTiff = raw.tiffRepresentation,
-               let rawBitmap = NSBitmapImageRep(data: rawTiff),
-               let rawData = rawBitmap.representation(using: .png, properties: [:]) {
+            if let rawData = rawPNGData {
                 try? rawData.write(to: rawURL, options: .atomic)
             }
             if let annData = annotationData {
@@ -249,8 +240,15 @@ class ScreenshotHistory {
         let annURL = historyDir.appendingPathComponent("\(id)_annotations.json")
         let editURL = historyDir.appendingPathComponent("\(id)_edit.json")
 
-        // Update thumbnail in memory immediately
+        // AppKit rendering and image encoding must stay on the main queue.
         let thumb = makeThumbnail(image: compositedImage, maxWidth: 36)
+        let preview = makePreview(image: compositedImage)
+        let compositedPNGData = pngData(for: compositedImage)
+        let thumbPNGData = pngData(for: thumb)
+        let previewPNGData = pngData(for: preview)
+        let rawPNGData = rawImage.flatMap { pngData(for: $0) }
+
+        // Update thumbnail in memory immediately
         entries[idx].thumbnail = thumb
         // When ordering by last edit, float the just-edited entry to the top.
         if Self.orderByLastEdit, idx != 0 {
@@ -262,28 +260,18 @@ class ScreenshotHistory {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
             // Composited image
-            if let tiff = compositedImage.tiffRepresentation,
-               let bitmap = NSBitmapImageRep(data: tiff),
-               let data = bitmap.representation(using: .png, properties: [:]) {
+            if let data = compositedPNGData {
                 try? data.write(to: fileURL, options: .atomic)
             }
             // Thumbnail + preview
-            if let thumbTiff = thumb.tiffRepresentation,
-               let thumbBitmap = NSBitmapImageRep(data: thumbTiff),
-               let thumbPng = thumbBitmap.representation(using: .png, properties: [:]) {
+            if let thumbPng = thumbPNGData {
                 try? thumbPng.write(to: thumbURL, options: .atomic)
             }
-            let preview = self.makePreview(image: compositedImage)
-            if let prevTiff = preview.tiffRepresentation,
-               let prevBitmap = NSBitmapImageRep(data: prevTiff),
-               let prevPng = prevBitmap.representation(using: .png, properties: [:]) {
+            if let prevPng = previewPNGData {
                 try? prevPng.write(to: previewURL, options: .atomic)
             }
             // Raw image + annotations
-            if let raw = rawImage,
-               let rawTiff = raw.tiffRepresentation,
-               let rawBitmap = NSBitmapImageRep(data: rawTiff),
-               let rawData = rawBitmap.representation(using: .png, properties: [:]) {
+            if let rawData = rawPNGData {
                 try? rawData.write(to: rawURL, options: .atomic)
             } else {
                 try? FileManager.default.removeItem(at: rawURL)
@@ -396,12 +384,11 @@ class ScreenshotHistory {
         // Fall back to full image, scaled down
         guard let full = loadImage(for: entry) else { return nil }
         let preview = makePreview(image: full)
+        let previewPNGData = pngData(for: preview)
 
         // Cache preview to disk for next time (fire and forget)
         DispatchQueue.global(qos: .utility).async {
-            if let tiff = preview.tiffRepresentation,
-               let bitmap = NSBitmapImageRep(data: tiff),
-               let data = bitmap.representation(using: .png, properties: [:]) {
+            if let data = previewPNGData {
                 try? data.write(to: previewURL, options: .atomic)
             }
         }
@@ -503,5 +490,14 @@ class ScreenshotHistory {
             return true
         }
         return thumb
+    }
+
+    /// Must be called on the main actor: NSImage and NSBitmapImageRep are
+    /// AppKit objects and macOS 26+ enforces their queue affinity at runtime.
+    private func pngData(for image: NSImage) -> Data? {
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff)
+        else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
     }
 }

@@ -29,7 +29,7 @@ enum SaveActionPreference: Int, CaseIterable {
 }
 
 enum ImageSaveService {
-    typealias Completion = (Bool) -> Void
+    typealias Completion = @MainActor @Sendable (Bool) -> Void
 
     static func save(
         _ image: NSImage,
@@ -136,12 +136,18 @@ enum ImageSaveService {
         securityScoped: Bool,
         completion: Completion?
     ) {
+        // NSImage/AppKit conversion must finish on MainActor. The worker queue
+        // receives only immutable encoded bytes and performs file I/O.
+        guard let imageData = ImageEncoder.encode(image) else {
+            if securityScoped {
+                SaveDirectoryAccess.stopAccessing(url: dirURL)
+            }
+            completion?(false)
+            return
+        }
+
         DispatchQueue.global(qos: .userInitiated).async {
             defer { if securityScoped { SaveDirectoryAccess.stopAccessing(url: dirURL) } }
-            guard let imageData = ImageEncoder.encode(image) else {
-                completionOnMain(completion, false)
-                return
-            }
 
             let fileURL = uniqueFileURL(in: dirURL, filename: filename)
             do {
@@ -209,7 +215,7 @@ enum ImageSaveService {
         }
     }
 
-    private static func uniqueFileURL(in dirURL: URL, filename: String) -> URL {
+    nonisolated private static func uniqueFileURL(in dirURL: URL, filename: String) -> URL {
         var candidate = dirURL.appendingPathComponent(filename)
         guard FileManager.default.fileExists(atPath: candidate.path) else { return candidate }
 
@@ -227,7 +233,7 @@ enum ImageSaveService {
         return candidate
     }
 
-    private static func completionOnMain(_ completion: Completion?, _ success: Bool) {
+    nonisolated private static func completionOnMain(_ completion: Completion?, _ success: Bool) {
         guard let completion else { return }
         DispatchQueue.main.async {
             completion(success)

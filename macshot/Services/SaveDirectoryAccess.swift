@@ -73,7 +73,7 @@ enum SaveDirectoryAccess {
     }
 
     /// Stop accessing the security-scoped resource after writing is complete.
-    static func stopAccessing(url: URL) {
+    nonisolated static func stopAccessing(url: URL) {
         url.stopAccessingSecurityScopedResource()
     }
 

@@ -14,7 +14,7 @@ final class MarkerToolHandler: AnnotationToolHandler {
     private var shiftAnchor: NSPoint = .zero
 
     /// Cached OCR observations for the current selection, to avoid re-running OCR on every stroke.
-    private var cachedObservations: [VNRecognizedTextObservation]?
+    private var cachedObservations: [RecognizedTextLine]?
     private var cachedSelectionRect: NSRect = .zero
 
     var cursor: NSCursor? { nil }  // dot preview replaces system cursor in normal mode
@@ -177,30 +177,28 @@ final class MarkerToolHandler: AnnotationToolHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage) { [weak self, weak canvas] request, _ in
-                guard let self = self, let canvas = canvas else { return }
-                let observations = request.results as? [VNRecognizedTextObservation] ?? []
-                DispatchQueue.main.async {
-                    self.cachedObservations = observations
-                    self.cachedSelectionRect = selectionRect
-                    self.applySmartSnap(annotation: annotation, observations: observations,
-                                        strokeMinX: minX, strokeMaxX: maxX, strokeY: strokeY,
-                                        selectionRect: selectionRect, canvas: canvas)
-                }
-            }
+        Task { @MainActor [weak self, weak canvas] in
+            let observations = await Task.detached(priority: .userInitiated) {
+                VisionOCR.recognizeTextLines(in: cgImage)
+            }.value
+            guard let self, let canvas else { return }
+            self.cachedObservations = observations
+            self.cachedSelectionRect = selectionRect
+            self.applySmartSnap(annotation: annotation, observations: observations,
+                                strokeMinX: minX, strokeMaxX: maxX, strokeY: strokeY,
+                                selectionRect: selectionRect, canvas: canvas)
         }
     }
 
     private func applySmartSnap(
         annotation: Annotation,
-        observations: [VNRecognizedTextObservation],
+        observations: [RecognizedTextLine],
         strokeMinX: CGFloat, strokeMaxX: CGFloat, strokeY: CGFloat,
         selectionRect: NSRect,
         canvas: AnnotationCanvas
     ) {
         // Find the text line whose bounding box best overlaps with the stroke
-        var bestObservation: VNRecognizedTextObservation?
+        var bestObservation: RecognizedTextLine?
         var bestOverlap: CGFloat = 0
 
         for observation in observations {
@@ -282,15 +280,14 @@ final class MarkerToolHandler: AnnotationToolHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            VisionOCR.performTextRecognition(cgImage: cgImage) { [weak self] request, _ in
-                let observations = request.results as? [VNRecognizedTextObservation] ?? []
-                DispatchQueue.main.async { [weak self] in
-                    self?.cachedObservations = observations
-                    self?.cachedSelectionRect = selectionRect
-                    self?.ocrInFlight = false
-                }
-            }
+        Task { @MainActor [weak self] in
+            let observations = await Task.detached(priority: .userInitiated) {
+                VisionOCR.recognizeTextLines(in: cgImage)
+            }.value
+            guard let self else { return }
+            self.cachedObservations = observations
+            self.cachedSelectionRect = selectionRect
+            self.ocrInFlight = false
         }
     }
 

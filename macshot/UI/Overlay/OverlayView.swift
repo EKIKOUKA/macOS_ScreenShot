@@ -34,6 +34,14 @@ protocol OverlayViewDelegate: AnyObject {
     func overlayViewDidRequestAddCapture()
 }
 
+// Optional callbacks kept for compatibility with overlay/editor hosts that do
+// not implement the corresponding optional UI actions.
+extension OverlayViewDelegate {
+    func overlayViewDidRequestUpload() {}
+    func overlayViewDidRequestShare(anchorView: NSView?) {}
+    func overlayViewDidChangeWindowSnapState() {}
+}
+
 /// An entry in the undo/redo history.
 enum UndoEntry {
     case added(Annotation)  // annotation was added; undo removes it
@@ -633,9 +641,6 @@ class OverlayView: NSView {
     private var selectionOutsideShadowDisabled: Bool {
         UserDefaults.standard.bool(forKey: "disableSelectionOutsideShadow")
     }
-    private var tooltipShortcutDisplayEnabled: Bool {
-        UserDefaults.standard.bool(forKey: "showToolShortcutsInTooltips")
-    }
 
     var cachedCompositedImage: NSImage? = nil {  // invalidated when annotations change
         didSet { if !isDraggingAnnotation && !isResizingAnnotation && !isRotatingAnnotation { cachedAnnotationLayer = nil } }
@@ -723,16 +728,13 @@ class OverlayView: NSView {
     }
     var autoEnterRecordingMode: Bool = false  // set by "Record Screen" menu — enters recording mode after selection
     var autoOCRMode: Bool = false  // set by "Capture OCR & QR" menu — triggers OCR immediately after selection
-    var autoTranslateOverlayMode: Bool = false  // set by macshot://ocr-translate — OCR + translate + overlay after selection
-    var autoTranslateOverlayLang: String?  // target language for autoTranslateOverlayMode (nil = saved default)
-    var autoQuickSaveMode: Bool = false  // set by "Quick Capture" menu — quick-saves immediately after selection
+    var autoQuickSaveMode: Bool = false  // set by the quick-save action — quick-saves immediately after selection
     var autoScrollCaptureMode: Bool = false  // set by "Scroll Capture" menu — triggers scroll capture immediately after selection
     var autoConfirmMode: Bool = false  // set by "Add Capture" — auto-confirms selection (no toolbars, no save)
 
     // Recording session overrides (popover settings — nil means use UserDefaults default)
     var sessionRecordingFPS: Int?
     var sessionRecordingOnStop: String?
-    var sessionRecordingDelay: Int?
     var sessionHideRecordingHUD: Bool?
 
     // Scroll capture state
@@ -1650,7 +1652,7 @@ class OverlayView: NSView {
         } else {
             if state == .idle {
                 if screenshotImage != nil {
-                    drawIdleHelperText()
+                    hidePreSelectionPresetButton()
                 } else {
                     hidePreSelectionPresetButton()
                 }
@@ -3339,6 +3341,17 @@ class OverlayView: NSView {
             }
             self.needsDisplay = true
         }
+    }
+
+    /// Apply the Beautify enabled state consistently regardless of which UI control changed it.
+    func setBeautifyEnabled(_ enabled: Bool) {
+        guard beautifyEnabled != enabled else { return }
+        beautifyEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "beautifyEnabled")
+        cachedCompositedImage = nil
+        startBeautifyToolbarAnimation()
+        needsDisplay = true
+        onContentChanged?()
     }
 
     // MARK: - Color Sampler Preview
@@ -6629,19 +6642,7 @@ class OverlayView: NSView {
             autoOCRMode = false
             overlayDelegate?.overlayViewDidRequestOCR()
         }
-        // Auto-trigger OCR + translate + in-place overlay (macshot://ocr-translate).
-        // Unlike OCR, this keeps the overlay open so the translated result can be
-        // reviewed/edited before saving. Toolbars stay visible (not suppressed above).
-        if autoTranslateOverlayMode {
-            autoTranslateOverlayMode = false
-            let lang = autoTranslateOverlayLang ?? TranslationService.targetLanguage
-            autoTranslateOverlayLang = nil
-            // Mirror the interactive Translate tool's state so the toolbar button
-            // shows as active and the language picker re-translates on change.
-            translateEnabled = true
-            performTranslate(targetLang: lang)
-        }
-        // Auto-trigger quick save if triggered from "Quick Capture"
+        // Auto-trigger quick save when quick-save mode is active
         if autoQuickSaveMode {
             autoQuickSaveMode = false
             overlayDelegate?.overlayViewDidRequestQuickSave()
@@ -7272,10 +7273,7 @@ class OverlayView: NSView {
 
     private func toolbarTooltipText(for action: ToolbarButtonAction, base: String?) -> String? {
         guard let base, !base.isEmpty else { return base }
-        guard tooltipShortcutDisplayEnabled,
-              let shortcut = ToolShortcutManager.tooltipShortcut(for: action)
-        else { return base }
-        return "\(base) (\(shortcut))"
+        return base
     }
 
     private func clearToolbarHoverState(
@@ -7570,14 +7568,6 @@ class OverlayView: NSView {
             }
             menu.popUp(
                 positioning: nil, at: NSPoint(x: 0, y: anchorView.bounds.height), in: anchorView)
-        case .upload:
-            #if !OFFLINE
-            showUploadConfirmPopover(
-                anchorRect: anchorView.convert(anchorView.bounds, to: self), anchorView: anchorView)
-            #endif
-        case .translate:
-            showTranslatePopover(
-                anchorRect: anchorView.convert(anchorView.bounds, to: self), anchorView: anchorView)
         case .micAudio:
             showMicDeviceMenu(anchorView: anchorView)
         case .showKeystrokes:
@@ -7666,7 +7656,7 @@ class OverlayView: NSView {
         }
     }
 
-    private func checkMicPermission(then next: @escaping () -> Void) {
+    @MainActor func checkMicPermission(then next: @escaping @MainActor @Sendable () -> Void) {
         guard UserDefaults.standard.bool(forKey: "recordMicAudio") else { next(); return }
         let status = AVCaptureDevice.authorizationStatus(for: .audio)
         if status == .authorized {
@@ -7676,7 +7666,7 @@ class OverlayView: NSView {
             let savedLevel = window?.level
             window?.level = .normal
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     if let saved = savedLevel { self?.window?.level = saved }
                     if granted {
                         self?.startMicLevelMonitor()
@@ -7980,39 +7970,6 @@ class OverlayView: NSView {
             overlayDelegate?.overlayViewDidConfirm()
         case .save:
             overlayDelegate?.overlayViewDidRequestSave()
-        case .upload:
-            #if !OFFLINE
-            let confirmEnabled = UserDefaults.standard.bool(forKey: "uploadConfirmEnabled")
-            if confirmEnabled {
-                let provider = UserDefaults.standard.string(forKey: "uploadProvider") ?? "imgbb"
-                let title: String
-                switch provider {
-                case "gdrive": title = L("Upload to Google Drive?")
-                case "s3": title = L("Upload to S3?")
-                default: title = L("Upload to imgbb.com?")
-                }
-                let alert = NSAlert()
-                alert.messageText = title
-                alert.informativeText = L("Your screenshot will be uploaded.")
-                alert.addButton(withTitle: L("Upload"))
-                alert.addButton(withTitle: L("Cancel"))
-                alert.alertStyle = .informational
-                // Temporarily lower window level so the alert is visible
-                let originalLevel = window?.level ?? .statusBar
-                window?.level = .normal
-                let response = alert.runModal()
-                window?.level = originalLevel
-                if response == .alertFirstButtonReturn {
-                    overlayDelegate?.overlayViewDidRequestUpload()
-                }
-            } else {
-                overlayDelegate?.overlayViewDidRequestUpload()
-            }
-            #endif
-        case .share:
-            // Show share picker anchored to the share button, then dismiss on selection
-            let shareBtn = rightStripView?.buttonViews.first { if case .share = $0.action { return true }; return false }
-            overlayDelegate?.overlayViewDidRequestShare(anchorView: shareBtn)
         case .pin:
             overlayDelegate?.overlayViewDidRequestPin()
         case .ocr:
@@ -8049,17 +8006,6 @@ class OverlayView: NSView {
             needsDisplay = true
         case .delayCapture:
             break
-        case .translate:
-            if translateEnabled {
-                // Toggle off: remove overlays, restore original
-                translateEnabled = false
-                annotations.removeAll { $0.tool == .translateOverlay }
-                isTranslating = false
-            } else {
-                translateEnabled = true
-                performTranslate(targetLang: TranslationService.targetLanguage)
-            }
-            needsDisplay = true
         case .record:
             // Enter recording mode — shows recording setup toolbar
             overlayDelegate?.overlayViewDidRequestEnterRecordingMode()
@@ -9025,15 +8971,6 @@ class OverlayView: NSView {
             } else {
                 overlayDelegate?.overlayViewDidCancel()
             }
-        case 48:  // Tab
-            if state == .idle {
-                // Toggle window snapping in idle state
-                windowSnapEnabled = !windowSnapEnabled
-                hoveredWindowRect = nil
-                needsDisplay = true
-                // Notify other overlays to redraw (for multi-monitor setups)
-                overlayDelegate?.overlayViewDidChangeWindowSnapState()
-            }
         case 3:  // F — full screen capture (only in idle state with snap on)
             if state == .idle && windowSnapEnabled {
                 selectionRect = bounds
@@ -9962,8 +9899,6 @@ class OverlayView: NSView {
         // must NOT leak into the next session.
         autoEnterRecordingMode = false
         autoOCRMode = false
-        autoTranslateOverlayMode = false
-        autoTranslateOverlayLang = nil
         autoQuickSaveMode = false
         autoScrollCaptureMode = false
         autoConfirmMode = false

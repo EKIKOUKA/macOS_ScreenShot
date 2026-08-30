@@ -39,7 +39,7 @@ class PermissionOnboardingController: NSWindowController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    deinit {
+    isolated deinit {
         pollTimer?.invalidate()
     }
 

@@ -24,9 +24,6 @@ enum ToolShortcutManager {
         case moveSelection
         case openInEditor
         case pin
-        #if !OFFLINE
-        case upload
-        #endif
         case copy
         case save
         case ocr
@@ -34,9 +31,18 @@ enum ToolShortcutManager {
         case beautify
         case invertColors
         case removeBackground
-        case translate
         case undo
         case redo
+
+        var isAnnotationTool: Bool {
+            switch self {
+            case .pencil, .arrow, .line, .rectangle, .ellipse, .marker, .text,
+                 .number, .censor, .highlight, .colorSampler, .stamp, .measure, .loupe:
+                return true
+            default:
+                return false
+            }
+        }
 
         var label: String {
             switch self {
@@ -57,9 +63,6 @@ enum ToolShortcutManager {
             case .moveSelection: return L("Move Selection")
             case .openInEditor: return L("Open in Editor")
             case .pin: return L("Pin")
-            #if !OFFLINE
-            case .upload: return L("Upload")
-            #endif
             case .copy: return L("Copy")
             case .save: return L("Save")
             case .ocr: return L("OCR & QR")
@@ -67,7 +70,6 @@ enum ToolShortcutManager {
             case .beautify: return L("Beautify")
             case .invertColors: return L("Invert Colors")
             case .removeBackground: return L("Remove Background")
-            case .translate: return L("Translate")
             case .undo: return L("Undo")
             case .redo: return L("Redo")
             }
@@ -92,9 +94,6 @@ enum ToolShortcutManager {
             case .moveSelection: return " "
             case .openInEditor: return "e"
             case .pin: return "f"
-            #if !OFFLINE
-            case .upload: return "u"
-            #endif
             case .copy: return ""
             case .save: return ""
             case .ocr: return ""
@@ -102,7 +101,6 @@ enum ToolShortcutManager {
             case .beautify: return ""
             case .invertColors: return ""
             case .removeBackground: return ""
-            case .translate: return ""
             case .undo: return ""
             case .redo: return ""
             }
@@ -141,6 +139,7 @@ enum ToolShortcutManager {
     private static func rebuildCache() {
         var lookup: [String: ToolbarButtonAction] = [:]
         for action in Action.allCases {
+            if action.isAnnotationTool { continue }
             let k = key(for: action)
             guard !k.isEmpty else { continue }
             switch action {
@@ -161,9 +160,6 @@ enum ToolShortcutManager {
             case .moveSelection: lookup[k] = .moveSelection
             case .openInEditor: lookup[k] = .detach
             case .pin: lookup[k] = .pin
-            #if !OFFLINE
-            case .upload: lookup[k] = .upload
-            #endif
             case .copy: lookup[k] = .copy
             case .save: lookup[k] = .save
             case .ocr: lookup[k] = .ocr
@@ -171,7 +167,6 @@ enum ToolShortcutManager {
             case .beautify: lookup[k] = .beautify
             case .invertColors: lookup[k] = .invertColors
             case .removeBackground: lookup[k] = .removeBackground
-            case .translate: lookup[k] = .translate
             case .undo: lookup[k] = .undo
             case .redo: lookup[k] = .redo
             }
@@ -211,9 +206,6 @@ enum ToolShortcutManager {
             }
         case .detach: action = .openInEditor
         case .pin: action = .pin
-        #if !OFFLINE
-        case .upload: action = .upload
-        #endif
         case .copy: action = .copy
         case .save: action = .save
         case .ocr: action = .ocr
@@ -221,7 +213,6 @@ enum ToolShortcutManager {
         case .beautify: action = .beautify
         case .invertColors: action = .invertColors
         case .removeBackground: action = .removeBackground
-        case .translate: action = .translate
         case .undo: action = .undo
         case .redo: action = .redo
         case .loupe: action = .loupe

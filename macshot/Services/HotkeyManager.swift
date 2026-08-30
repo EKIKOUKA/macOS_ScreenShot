@@ -14,14 +14,8 @@ class HotkeyManager {
         case captureFullScreen = 2
         case recordArea = 3
         case recordScreen = 4
-        case historyOverlay = 5
         case captureOCR = 6
-        case quickCapture = 7
         case scrollCapture = 8
-        case openFromClipboard = 9
-        case captureLastArea = 10
-        case pinFromClipboard = 11
-        case clearHistory = 12
 
         var keyCodeKey: String {
             switch self {
@@ -29,14 +23,8 @@ class HotkeyManager {
             case .captureFullScreen: return "hotkeyFullScreenKeyCode"
             case .recordArea: return "hotkeyRecordKeyCode"
             case .recordScreen: return "hotkeyRecordFullScreenKeyCode"
-            case .historyOverlay: return "hotkeyHistoryKeyCode"
             case .captureOCR: return "hotkeyOCRKeyCode"
-            case .quickCapture: return "hotkeyQuickCaptureKeyCode"
             case .scrollCapture: return "hotkeyScrollCaptureKeyCode"
-            case .openFromClipboard: return "hotkeyOpenClipboardKeyCode"
-            case .captureLastArea: return "hotkeyCaptureLastAreaKeyCode"
-            case .pinFromClipboard: return "hotkeyPinClipboardKeyCode"
-            case .clearHistory: return "hotkeyClearHistoryKeyCode"
             }
         }
 
@@ -46,14 +34,8 @@ class HotkeyManager {
             case .captureFullScreen: return "hotkeyFullScreenModifiers"
             case .recordArea: return "hotkeyRecordModifiers"
             case .recordScreen: return "hotkeyRecordFullScreenModifiers"
-            case .historyOverlay: return "hotkeyHistoryModifiers"
             case .captureOCR: return "hotkeyOCRModifiers"
-            case .quickCapture: return "hotkeyQuickCaptureModifiers"
             case .scrollCapture: return "hotkeyScrollCaptureModifiers"
-            case .openFromClipboard: return "hotkeyOpenClipboardModifiers"
-            case .captureLastArea: return "hotkeyCaptureLastAreaModifiers"
-            case .pinFromClipboard: return "hotkeyPinClipboardModifiers"
-            case .clearHistory: return "hotkeyClearHistoryModifiers"
             }
         }
 
@@ -67,14 +49,8 @@ class HotkeyManager {
             case .captureFullScreen: return L("Capture Screen")
             case .recordArea: return L("Record Area")
             case .recordScreen: return L("Record Screen")
-            case .historyOverlay: return L("History")
             case .captureOCR: return L("Capture OCR & QR")
-            case .quickCapture: return L("Quick Capture")
             case .scrollCapture: return L("Scroll Capture")
-            case .openFromClipboard: return L("Open from Clipboard")
-            case .captureLastArea: return L("Capture Last Area")
-            case .pinFromClipboard: return L("Pin from Clipboard")
-            case .clearHistory: return L("Clear History")
             }
         }
 
@@ -84,20 +60,14 @@ class HotkeyManager {
             case .captureFullScreen: return UInt32(kVK_ANSI_F)
             case .recordArea: return UInt32(kVK_ANSI_R)
             case .recordScreen: return 0
-            case .historyOverlay: return UInt32(kVK_ANSI_H)
             case .captureOCR: return UInt32(kVK_ANSI_T)
-            case .quickCapture: return UInt32(kVK_ANSI_S)
             case .scrollCapture: return 0
-            case .openFromClipboard: return 0  // no default hotkey
-            case .captureLastArea: return 0    // no default hotkey
-            case .pinFromClipboard: return 0    // no default hotkey
-            case .clearHistory: return 0        // no default hotkey
             }
         }
 
         var defaultModifiers: UInt32 {
             switch self {
-            case .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .pinFromClipboard, .clearHistory: return 0
+            case .recordScreen, .scrollCapture: return 0
             default: return UInt32(cmdKey | shiftKey)
             }
         }
@@ -136,20 +106,14 @@ class HotkeyManager {
     }
 
     /// Register all hotkeys with their callbacks.
-    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void) {
+    func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, captureOCR: @escaping () -> Void, scrollCapture: @escaping () -> Void, ) {
         unregisterAll()
         register(slot: .captureArea, callback: captureArea)
         register(slot: .captureFullScreen, callback: captureFullScreen)
         register(slot: .recordArea, callback: recordArea)
         register(slot: .recordScreen, callback: recordScreen)
-        register(slot: .historyOverlay, callback: historyOverlay)
         register(slot: .captureOCR, callback: captureOCR)
-        register(slot: .quickCapture, callback: quickCapture)
         register(slot: .scrollCapture, callback: scrollCapture)
-        register(slot: .openFromClipboard, callback: openFromClipboard)
-        register(slot: .captureLastArea, callback: captureLastArea)
-        register(slot: .pinFromClipboard, callback: pinFromClipboard)
-        register(slot: .clearHistory, callback: clearHistory)
     }
 
     private func installEventHandler() {
@@ -201,7 +165,7 @@ class HotkeyManager {
     /// Legacy — kept for backward compatibility.
     func unregister() { unregisterAll() }
 
-    deinit { unregisterAll() }
+    isolated deinit { unregisterAll() }
 
     // MARK: - UserDefaults Helpers
 
@@ -286,7 +250,7 @@ class HotkeyManager {
         // Character keys: a virtual keycode identifies a physical key position,
         // and on Dvorak/Colemak/etc. that position types a different character
         // than on QWERTY — so the display must go through the active layout.
-        if let translated = layoutCharacter(for: keyCode) {
+        if let translated = KeyboardShortcutMatcher.currentLayoutCharacter(for: keyCode) {
             // Uppercase for display, but only when it doesn't change length
             // ("ß".uppercased() == "SS" — keep the original there).
             let upper = translated.uppercased()
@@ -315,26 +279,6 @@ class HotkeyManager {
 
     /// Character produced by `keyCode` under the current keyboard layout, or
     /// nil when the layout has no printable mapping for it.
-    private static func layoutCharacter(for keyCode: UInt32) -> String? {
-        guard let inputSource = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let layoutPtr = TISGetInputSourceProperty(inputSource, kTISPropertyUnicodeKeyLayoutData) else { return nil }
-        let layoutData = Unmanaged<CFData>.fromOpaque(layoutPtr).takeUnretainedValue() as Data
-        var deadKeyState: UInt32 = 0
-        var chars = [UniChar](repeating: 0, count: 4)
-        var length: Int = 0
-        layoutData.withUnsafeBytes { rawBuf in
-            guard let ptr = rawBuf.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return }
-            UCKeyTranslate(ptr, UInt16(keyCode), UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
-                           UInt32(kUCKeyTranslateNoDeadKeysBit), &deadKeyState, 4, &length, &chars)
-        }
-        guard length > 0 else { return nil }
-        let str = String(utf16CodeUnits: chars, count: length)
-        guard !str.isEmpty, str != "\0",
-              str.rangeOfCharacter(from: .controlCharacters) == nil,
-              str.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
-        return str
-    }
-
     /// NSMenuItem-compatible Unicode character for special keys that can't
     /// simply be lowercased from keyString(). Letters and digits are handled
     /// by lowercasing keyString() directly.
@@ -367,7 +311,7 @@ class HotkeyManager {
         let key: String
         if let special = menuKeyCharMap[keyCode] {
             key = special
-        } else if let raw = layoutCharacter(for: keyCode), raw.count == 1 {
+        } else if let raw = KeyboardShortcutMatcher.currentLayoutCharacter(for: keyCode), raw.count == 1 {
             key = raw.lowercased()
         } else {
             let display = keyString(from: keyCode)
@@ -388,6 +332,10 @@ class HotkeyManager {
     /// Apply the configured hotkey for a slot to an NSMenuItem (if one is set).
     static func applyMenuShortcut(for slot: HotkeySlot, to item: NSMenuItem) {
         if let equiv = menuKeyEquivalent(for: slot) {
+            // This shortcut is stored as a physical Carbon key code and has
+            // already been translated for the active layout. Letting AppKit
+            // localize it again would remap it twice on Dvorak/AZERTY/etc.
+            item.allowsAutomaticKeyEquivalentLocalization = false
             item.keyEquivalent = equiv.key
             item.keyEquivalentModifierMask = equiv.modifiers
         }

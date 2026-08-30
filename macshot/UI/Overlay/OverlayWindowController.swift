@@ -65,14 +65,15 @@ protocol OverlayWindowControllerDelegate: AnyObject {
     func overlayDidCancel(_ controller: OverlayWindowController)
     func overlayDidConfirm(_ controller: OverlayWindowController, capturedImage: NSImage?, annotationData: CaptureAnnotationData?)
     func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?)
+    func overlayDidBeginOCR(_ controller: OverlayWindowController)
     func overlayDidRequestOCR(_ controller: OverlayWindowController, result: OCRScanResult, image: NSImage?)
-    func overlayDidRequestUpload(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?)
     func overlayDidRequestStartRecording(
         _ controller: OverlayWindowController, rect: NSRect, screen: NSScreen)
     func overlayDidRequestStopRecording(_ controller: OverlayWindowController)
     func overlayDidRequestScrollCapture(
         _ controller: OverlayWindowController, rect: NSRect, screen: NSScreen)
     func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController)
+    func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController)
     func overlayDidRequestToggleAutoScroll(_ controller: OverlayWindowController)
     func overlayDidRequestAccessibilityPermission(_ controller: OverlayWindowController)
     func overlayDidRequestInputMonitoringPermission(_ controller: OverlayWindowController)
@@ -81,7 +82,10 @@ protocol OverlayWindowControllerDelegate: AnyObject {
     func overlayDidRemoteResizeSelection(_ controller: OverlayWindowController, globalRect: NSRect)
     func overlayDidFinishRemoteResize(_ controller: OverlayWindowController, globalRect: NSRect)
     func overlayCrossScreenImage(_ controller: OverlayWindowController) -> NSImage?
-    func overlayDidChangeWindowSnapState(_ controller: OverlayWindowController)
+}
+
+extension OverlayWindowControllerDelegate {
+    func overlayDidBeginOCR(_ controller: OverlayWindowController) {}
 }
 
 /// Manages one fullscreen overlay per screen.
@@ -100,8 +104,6 @@ class OverlayWindowController {
     private var overlayView: OverlayView?
     private var rootView: ScreenshotOverlayRootView?
     private var overlayWindow: OverlayWindow?
-    private var shareDelegate: SharePickerDelegate?
-    private var shareDismissTime: Date = .distantPast
     var windowNumber: CGWindowID {
         overlayWindow.map { CGWindowID($0.windowNumber) } ?? CGWindowID.max
     }
@@ -113,7 +115,6 @@ class OverlayWindowController {
     // Session recording overrides (from toolbar popover, nil = use UserDefaults default)
     var sessionRecordingFPS: Int? { overlayView?.sessionRecordingFPS }
     var sessionRecordingOnStop: String? { overlayView?.sessionRecordingOnStop }
-    var sessionRecordingDelay: Int? { overlayView?.sessionRecordingDelay }
     var sessionHideRecordingHUD: Bool? { overlayView?.sessionHideRecordingHUD }
     /// Create an overlay pre-populated with a screenshot. Visible immediately on showOverlay().
     init(capture: ScreenCapture) {
@@ -301,21 +302,6 @@ class OverlayWindowController {
         overlayView?.autoOCRMode = true
     }
 
-    /// Set flag so overlay runs OCR + translate + in-place overlay immediately
-    /// after the user makes a selection (macshot://ocr-translate). `targetLang`
-    /// nil uses the saved default language.
-    func setAutoTranslateOverlayMode(targetLang: String?) {
-        overlayView?.autoTranslateOverlayMode = true
-        overlayView?.autoTranslateOverlayLang = targetLang
-    }
-
-    /// Clear the auto-translate flag (e.g. once the user starts a selection on
-    /// another screen, so this overlay won't auto-translate later).
-    func clearAutoTranslateOverlayMode() {
-        overlayView?.autoTranslateOverlayMode = false
-        overlayView?.autoTranslateOverlayLang = nil
-    }
-
     /// Set flag so overlay quick-saves immediately after user makes a selection.
     func setAutoQuickSaveMode() {
         overlayView?.autoQuickSaveMode = true
@@ -391,7 +377,6 @@ class OverlayWindowController {
     /// what makes the next capture instant, since WindowServer's per-window
     /// composition cache survives `orderOut`).
     func dismiss() {
-        saveSelectionIfNeeded()
         overlayView?.reset()
         overlayView?.screenshotImage = nil
         overlayView?.captureSourceImage = nil
@@ -422,15 +407,6 @@ class OverlayWindowController {
         overlayWindow?.orderOut(nil)
         overlayWindow?.close()
         overlayWindow = nil
-    }
-
-    private func saveSelectionIfNeeded() {
-        guard let view = overlayView, view.state == .selected,
-            view.selectionRect.width > 1, view.selectionRect.height > 1
-        else { return }
-        UserDefaults.standard.set(NSStringFromRect(view.selectionRect), forKey: "lastSelectionRect")
-        UserDefaults.standard.set(
-            NSStringFromRect(screen.frame), forKey: "lastSelectionScreenFrame")
     }
 
     private func playCopySound() {
@@ -519,7 +495,6 @@ class OverlayWindowController {
     private func copyImageToClipboard(_ image: NSImage) {
         ImageEncoder.copyToClipboard(image)
     }
-
 }
 
 // MARK: - OverlayViewDelegate
@@ -614,10 +589,18 @@ extension OverlayWindowController: OverlayViewDelegate {
     }
 
     func overlayViewDidRequestOCR() {
-        guard let image = captureRegion() else { return }
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        guard let image = captureRegion() else {
+            overlayDelegate?.overlayDidBeginOCR(self)
             return
         }
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            overlayDelegate?.overlayDidBeginOCR(self)
+            return
+        }
+
+        // Release every fullscreen overlay before Vision starts. OCR may take
+        // seconds or fail, but it must never leave the desktop blocked.
+        overlayDelegate?.overlayDidBeginOCR(self)
 
         DispatchQueue.global(qos: .userInitiated).async {
             VisionOCR.performTextAndQRCodeRecognition(cgImage: cgImage) { [weak self] result in
@@ -625,82 +608,12 @@ extension OverlayWindowController: OverlayViewDelegate {
                 let capturedImage = image  // capture before dismiss
                 DispatchQueue.main.async {
                     self.playCopySound()
-                    self.dismiss()
                     self.overlayDelegate?.overlayDidRequestOCR(self, result: result, image: capturedImage)
                 }
             }
         }
     }
 
-    func overlayViewDidRequestUpload() {
-        #if !OFFLINE
-        guard var image = captureRegion() else { return }
-        let annotationData = currentAnnotationDataForHistory()
-        image = applyBeautifyIfNeeded(image) ?? image
-        playCopySound()
-        dismiss()
-        overlayDelegate?.overlayDidRequestUpload(self, image: image, annotationData: annotationData)
-        #endif
-    }
-
-    func overlayViewDidRequestShare(anchorView: NSView?) {
-        // Prevent re-entry: if a share session is active or was just dismissed, ignore
-        if shareDelegate != nil { return }
-        if Date().timeIntervalSince(shareDismissTime) < 0.5 {
-            return
-        }
-
-        guard var image = captureRegion() else { return }
-        image = applyBeautifyIfNeeded(image) ?? image
-        let annotationData = currentAnnotationDataForHistory()
-        guard let imageData = ImageEncoder.encode(image) else { return }
-        let tempURL = TmpScratchDirectory.makeURL(
-            filename: FilenameFormatter.defaultImageFilename(windowTitle: capturedWindowTitle))
-        try? imageData.write(to: tempURL)
-
-        // Get the screen position of the share button
-        let screenRect: NSRect
-        if let anchor = anchorView, let win = anchor.window {
-            let viewRect = anchor.convert(anchor.bounds, to: nil)
-            screenRect = win.convertToScreen(viewRect)
-        } else {
-            let mid = NSScreen.main?.frame ?? NSRect(x: 400, y: 400, width: 100, height: 100)
-            screenRect = NSRect(x: mid.midX - 20, y: mid.midY - 20, width: 40, height: 40)
-        }
-
-        // Temporarily lower the overlay so the system share picker popover appears on top.
-        // NSSharingServicePicker creates its own window at a standard level that we can't control.
-        let savedLevel = overlayWindow?.level ?? NSWindow.Level(257)
-        overlayWindow?.level = .floating
-
-        let picker = NSSharingServicePicker(items: [tempURL])
-        let delegate = SharePickerDelegate(
-            onPick: { [weak self] in
-                guard let self = self else { return }
-                self.overlayWindow?.level = savedLevel
-                self.shareDelegate = nil
-                self.playCopySound()
-                let img = image
-                self.dismiss()
-                self.overlayDelegate?.overlayDidConfirm(self, capturedImage: img, annotationData: annotationData)
-            },
-            onDismiss: { [weak self] in
-                self?.overlayWindow?.level = savedLevel
-                self?.shareDelegate = nil
-                self?.shareDismissTime = Date()
-            }
-        )
-        shareDelegate = delegate
-        picker.delegate = delegate
-
-        // Show anchored to the button in the overlay view
-        if let anchor = anchorView {
-            picker.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-        } else if let view = overlayView {
-            let center = NSRect(x: view.bounds.midX - 1, y: view.bounds.midY - 1, width: 2, height: 2)
-            picker.show(relativeTo: center, of: view, preferredEdge: .minY)
-        }
-    }
 
     func overlayViewDidRequestEnterRecordingMode() {
         enterRecordingMode()
@@ -740,6 +653,10 @@ extension OverlayWindowController: OverlayViewDelegate {
         overlayDelegate?.overlayDidRequestStopScrollCapture(self)
     }
 
+    func overlayViewDidRequestCancelScrollCapture() {
+        overlayDelegate?.overlayDidRequestCancelScrollCapture(self)
+    }
+
     func overlayViewDidRequestToggleAutoScroll() {
         overlayDelegate?.overlayDidRequestToggleAutoScroll(self)
     }
@@ -754,10 +671,6 @@ extension OverlayWindowController: OverlayViewDelegate {
 
     func overlayViewDidBeginSelection() {
         overlayDelegate?.overlayDidBeginSelection(self)
-    }
-
-    func overlayViewDidChangeWindowSnapState() {
-        overlayDelegate?.overlayDidChangeWindowSnapState(self)
     }
 
     func overlayViewDidRequestAddCapture() {}  // editor-only
@@ -1050,24 +963,4 @@ extension OverlayWindowController: OverlayViewDelegate {
 class OverlayWindow: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
-}
-
-/// Retained delegate for NSSharingServicePicker — dismisses overlay only when user picks a service.
-private class SharePickerDelegate: NSObject, NSSharingServicePickerDelegate {
-    let onPick: () -> Void
-    let onDismiss: () -> Void
-    init(onPick: @escaping () -> Void, onDismiss: @escaping () -> Void) {
-        self.onPick = onPick
-        self.onDismiss = onDismiss
-    }
-
-    func sharingServicePicker(
-        _ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?
-    ) {
-        if service != nil {
-            onPick()
-        } else {
-            onDismiss()
-        }
-    }
 }

@@ -6,7 +6,7 @@ import Vision
 
 /// Scroll capture engine:
 ///
-/// - **`CGWindowListCreateImage`** for on-demand frame capture — each grab is a
+/// - **`SCScreenshotManager`** for on-demand frame capture — each grab is a
 ///   complete, compositor-finished snapshot. No stream management, no stale frames.
 /// - **TIFF byte-by-byte comparison** — two consecutive identical TIFF representations
 ///   = content has truly stopped rendering. Zero tolerance, no false positives.
@@ -108,9 +108,12 @@ final class ScrollCaptureController {
     // Target app for scroll events
     private var targetAppPID: pid_t = 0
 
-    // CGWindowList capture config
+    // ScreenCaptureKit frame-capture config
     private var targetWindowID: CGWindowID = kCGNullWindowID
     private var captureRectCG: CGRect = .zero  // CG coordinates (top-left origin)
+    private var captureSourceRect: CGRect = .zero  // display-local, top-left origin
+    private var captureDisplay: SCDisplay?
+    private var excludedCaptureWindows: [SCWindow] = []
 
     // MARK: - Init
 
@@ -131,7 +134,8 @@ final class ScrollCaptureController {
         maxScrollHeight = ud.object(forKey: "scrollMaxHeight") as? Int ?? 30000
         frozenDetectionEnabled = ud.object(forKey: "scrollFrozenDetection") as? Bool ?? true
 
-        // Convert AppKit coords to CG coords (top-left origin) for CGWindowListCreateImage
+        // Convert AppKit coordinates to global CoreGraphics coordinates (top-left origin)
+        // for window lookup and display-local ScreenCaptureKit capture coordinates.
         let primaryScreenH = NSScreen.screens.first?.frame.height ?? screen.frame.height
         captureRectCG = CGRect(
             x: captureRect.origin.x,
@@ -139,10 +143,20 @@ final class ScrollCaptureController {
             width: captureRect.width,
             height: captureRect.height
         )
+        captureSourceRect = CGRect(
+            x: captureRect.minX - screen.frame.minX,
+            y: screen.frame.maxY - captureRect.maxY,
+            width: captureRect.width,
+            height: captureRect.height
+        )
 
         // Find the target window under the capture region
         resolveTargetWindow()
         resolveTargetApp()
+        guard await prepareScreenCapture() else {
+            onSessionDone?(nil)
+            return
+        }
 
         // Capture first settled frame
         guard let firstFrame = await captureSettledFrame() else {
@@ -281,22 +295,43 @@ final class ScrollCaptureController {
         NSRunningApplication(processIdentifier: targetAppPID)?.activate(options: [])
     }
 
-    // MARK: - Frame capture via CGWindowListCreateImage
+    // MARK: - Frame capture via ScreenCaptureKit
 
-    /// Captures the screen region using CGWindowListCreateImage.
-    /// Returns a complete, compositor-finished snapshot — no stream management needed.
-    private func captureFrame() -> CGImage? {
-        let excludeSet = Set(excludedWindowIDs)
-        let listOption: CGWindowListOption = [.optionOnScreenBelowWindow]
-        let windowID = excludeSet.isEmpty ? kCGNullWindowID : (excludeSet.first ?? kCGNullWindowID)
+    private func prepareScreenCapture() async -> Bool {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(
+            false, onScreenWindowsOnly: true
+        ) else { return false }
 
-        let imageOption: CGWindowImageOption = [.boundsIgnoreFraming]
+        let screenID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+            as? CGDirectDisplayID
+        guard let screenID,
+              let display = content.displays.first(where: { $0.displayID == screenID })
+        else { return false }
 
-        guard let image = CGWindowListCreateImage(
-            captureRectCG, listOption, windowID, imageOption
-        ) else { return nil }
+        captureDisplay = display
+        let excludedIDs = Set(excludedWindowIDs)
+        excludedCaptureWindows = content.windows.filter {
+            excludedIDs.contains(CGWindowID($0.windowID))
+        }
+        return true
+    }
 
-        return image
+    /// Captures one complete frame of the selected display region.
+    private func captureFrame() async -> CGImage? {
+        guard let display = captureDisplay else { return nil }
+
+        let filter = SCContentFilter(display: display, excludingWindows: excludedCaptureWindows)
+        let config = SCStreamConfiguration()
+        config.width = Int(captureSourceRect.width * backingScale)
+        config.height = Int(captureSourceRect.height * backingScale)
+        config.sourceRect = captureSourceRect
+        config.showsCursor = false
+        config.captureResolution = .best
+        config.colorSpaceName = CGColorSpace.sRGB
+
+        return try? await SCScreenshotManager.captureImage(
+            contentFilter: filter, configuration: config
+        )
     }
 
     /// Captures a settled frame: grabs frames until two consecutive TIFF representations
@@ -307,7 +342,7 @@ final class ScrollCaptureController {
         var waitNs: UInt64 = 10_000_000  // 10ms
 
         for _ in 0..<30 {
-            guard let cg = captureFrame() else {
+            guard let cg = await captureFrame() else {
                 try? await Task.sleep(nanoseconds: 30_000_000)
                 continue
             }
@@ -427,7 +462,7 @@ final class ScrollCaptureController {
         for _ in 0..<30 {
             guard isActive else { return false }
 
-            guard let cg = captureFrame() else {
+            guard let cg = await captureFrame() else {
                 try? await Task.sleep(nanoseconds: 30_000_000)
                 continue
             }
@@ -615,48 +650,51 @@ final class ScrollCaptureController {
     private func grabAndProcess() {
         guard isActive, !isCapturing else { return }
         isCapturing = true
-        defer { isCapturing = false }
+        Task { [weak self] in
+            guard let self else { return }
+            defer { isCapturing = false }
 
-        guard let currentFrame = captureFrame() else { return }
-        guard let previousFrame = shotA else {
+            guard let currentFrame = await captureFrame() else { return }
+            guard let previousFrame = shotA else {
+                shotA = currentFrame
+                return
+            }
+
+            if !rightMarginDetected {
+                detectRightMargin(current: currentFrame, previous: previousFrame)
+            }
+
+            guard let offset = visionShift(current: currentFrame, previous: previousFrame) else {
+                shotA = currentFrame
+                return
+            }
+
+            let offsetPx = Int(round(offset))
+            guard offsetPx > 0 else {
+                shotA = currentFrame
+                return
+            }
+
+            let minShift = currentFrame.height / 10
+            if offsetPx < minShift { return }
+
+            hasScrolledOnce = true
+            consecutiveZeroShifts = 0
+
+            if frozenDetectionEnabled && !headerDetectionDone {
+                detectHeader(current: currentFrame, previous: previousFrame, shiftPx: offsetPx)
+            }
+
+            let safeOffset = max(1, offsetPx - 1)
+            mergeNewContent(currentFrame: currentFrame, offsetPx: safeOffset)
+
             shotA = currentFrame
-            return
+            stripCount += 1
+            didReportFirstMatch = true
+
+            emitPreview()
+            onStripAdded?(stripCount)
         }
-
-        if !rightMarginDetected {
-            detectRightMargin(current: currentFrame, previous: previousFrame)
-        }
-
-        guard let offset = visionShift(current: currentFrame, previous: previousFrame) else {
-            shotA = currentFrame
-            return
-        }
-
-        let offsetPx = Int(round(offset))
-        guard offsetPx > 0 else {
-            shotA = currentFrame
-            return
-        }
-
-        let minShift = currentFrame.height / 10
-        if offsetPx < minShift { return }
-
-        hasScrolledOnce = true
-        consecutiveZeroShifts = 0
-
-        if frozenDetectionEnabled && !headerDetectionDone {
-            detectHeader(current: currentFrame, previous: previousFrame, shiftPx: offsetPx)
-        }
-
-        let safeOffset = max(1, offsetPx - 1)
-        mergeNewContent(currentFrame: currentFrame, offsetPx: safeOffset)
-
-        shotA = currentFrame
-        stripCount += 1
-        didReportFirstMatch = true
-
-        emitPreview()
-        onStripAdded?(stripCount)
     }
 
     /// Final settled capture after scrolling stops — uses full TIFF settlement.

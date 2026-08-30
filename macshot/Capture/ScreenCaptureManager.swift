@@ -7,20 +7,6 @@ struct ScreenCapture {
 }
 
 class ScreenCaptureManager {
-
-    struct ImmediateCaptureContext {
-        let screens: [NSScreen]
-        let mainHeight: CGFloat
-        let mouseLocation: NSPoint
-        let cursor: CursorCapture?
-    }
-
-    struct CursorCapture {
-        let image: CGImage
-        let size: NSSize
-        let hotSpot: NSPoint
-    }
-
     // MARK: - SCShareableContent cache
 
     /// Cached shareable content to avoid repeated (slow) enumeration.
@@ -50,79 +36,8 @@ class ScreenCaptureManager {
         }
     }
 
-    /// Synchronous WindowServer snapshot used by global hotkeys before macshot
-    /// activates. This preserves transient UI such as menu extras, app menus,
-    /// Raycast/Spotlight-style panels, and other windows that disappear as soon
-    /// as focus changes.
-    static func makeImmediateCaptureContext(timing: (@Sendable (String) -> Void)? = nil) -> ImmediateCaptureContext {
-        timing?("makeImmediateCaptureContext NSScreen.screens begin")
-        let screens = NSScreen.screens
-        timing?("makeImmediateCaptureContext NSScreen.screens end count=\(screens.count)")
-        let mainHeight = screens.first?.frame.height ?? 0
-        let mouseLocation = NSEvent.mouseLocation
-        let includeCursor = UserDefaults.standard.bool(forKey: "captureCursor")
-        let cursor: CursorCapture?
-        if includeCursor {
-            timing?("makeImmediateCaptureContext cursor capture begin")
-            let current = NSCursor.current
-            let image = current.image
-            if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-                cursor = CursorCapture(image: cgImage, size: image.size, hotSpot: current.hotSpot)
-            } else {
-                cursor = nil
-            }
-            timing?("makeImmediateCaptureContext cursor capture end captured=\(cursor != nil)")
-        } else {
-            cursor = nil
-        }
-
-        return ImmediateCaptureContext(
-            screens: screens,
-            mainHeight: mainHeight,
-            mouseLocation: mouseLocation,
-            cursor: cursor)
-    }
-
-    static func captureAllScreensImmediately(
-        context: ImmediateCaptureContext,
-        timing: (@Sendable (String) -> Void)? = nil
-    ) -> [ScreenCapture] {
-        timing?("captureAllScreensImmediately screens=\(context.screens.count)")
-        return context.screens.enumerated().compactMap { index, screen in
-            let cgRect = CGRect(
-                x: screen.frame.origin.x,
-                y: context.mainHeight - screen.frame.origin.y - screen.frame.height,
-                width: screen.frame.width,
-                height: screen.frame.height)
-            timing?("CGWindowListCreateImage begin screen=\(index)")
-            guard
-                let image = CGWindowListCreateImage(
-                    cgRect, .optionAll, kCGNullWindowID, .bestResolution
-                )
-            else {
-                timing?("CGWindowListCreateImage failed screen=\(index)")
-                return nil
-            }
-            timing?("CGWindowListCreateImage end screen=\(index) pixels=\(image.width)x\(image.height)")
-            let finalImage: CGImage
-            if let cursor = context.cursor {
-                timing?("draw cursor begin screen=\(index)")
-                finalImage = imageByDrawingCursor(
-                    cursor, onto: image, screen: screen, mouseLocation: context.mouseLocation)
-                timing?("draw cursor end screen=\(index)")
-            } else {
-                finalImage = image
-            }
-            return ScreenCapture(screen: screen, image: finalImage)
-        }
-    }
-
-    /// SCScreenshotManager-based immediate capture (macOS 14+). Unlike
-    /// `captureAllScreensImmediately` (which uses CGWindowListCreateImage and
-    /// cannot exclude the WindowServer-composited cursor — notably the enlarged
-    /// shake-to-find / accessibility pointer), SCK never paints the cursor when
-    /// `showsCursor` is false, so the "Capture mouse cursor" toggle is honored
-    /// for the enlarged cursor too.
+    /// Captures all screens with ScreenCaptureKit. `showsCursor` controls even
+    /// WindowServer-composited accessibility cursors.
     ///
     /// On macOS 26+, first uses the rect-based screenshot API. That avoids
     /// enumerating SCShareableContent in the hot path, while still freezing
@@ -130,9 +45,7 @@ class ScreenCaptureManager {
     /// falls back to the older content-filter path, which fetches fresh
     /// shareable content so transient UI present at hotkey time — open menus,
     /// Spotlight/Raycast panels — is in the window list and gets captured.
-    /// Returns nil on any failure so the caller can fall back to the synchronous
-    /// CGWindowListCreateImage path.
-    @available(macOS 14.0, *)
+    /// Returns nil when ScreenCaptureKit cannot capture every connected display.
     static func captureAllScreensImmediatelySCK(
         timing: (@Sendable (String) -> Void)? = nil
     ) async -> [ScreenCapture]? {
@@ -151,7 +64,7 @@ class ScreenCaptureManager {
             let content = try? await SCShareableContent.excludingDesktopWindows(
                 false, onScreenWindowsOnly: true)
         else {
-            timing?("SCK immediate: shareable content failed — fallback")
+            timing?("SCK immediate: shareable content failed")
             return nil
         }
         timing?("SCK immediate: shareable content end displays=\(content.displays.count) windows=\(content.windows.count)")
@@ -169,16 +82,13 @@ class ScreenCaptureManager {
             }
         }
         guard !pairs.isEmpty else {
-            timing?("SCK immediate: no display-screen pairs — fallback")
+            timing?("SCK immediate: no display-screen pairs")
             return nil
         }
 
-        let captures = await withTaskGroup(
-            of: ScreenCapture?.self, returning: [ScreenCapture].self
-        ) { group in
-            for (index, pair) in pairs.enumerated() {
-                let (display, screen) = pair
-                group.addTask {
+        let captureTasks = pairs.enumerated().map { index, pair in
+            let (display, screen) = pair
+            return Task<ScreenCapture?, Never> { @MainActor in
                     // Capture the whole display, excluding nothing: transient UI
                     // must be preserved. The cursor is controlled by showsCursor,
                     // not by the window list.
@@ -199,17 +109,16 @@ class ScreenCaptureManager {
                     }
                     timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
                     return ScreenCapture(screen: screen, image: image)
-                }
             }
-            var results: [ScreenCapture] = []
-            for await capture in group { if let capture = capture { results.append(capture) } }
-            return results
+        }
+        var captures: [ScreenCapture] = []
+        for task in captureTasks {
+            if let capture = await task.value { captures.append(capture) }
         }
 
-        // If SCK couldn't produce an image for every display, fall back rather
-        // than show a partial capture.
+        // Do not show a partial capture when any display could not be captured.
         guard captures.count == pairs.count else {
-            timing?("SCK immediate: partial captures \(captures.count)/\(pairs.count) — fallback")
+            timing?("SCK immediate: partial captures \(captures.count)/\(pairs.count)")
             return nil
         }
         return captures
@@ -222,7 +131,7 @@ class ScreenCaptureManager {
     ) async -> [ScreenCapture]? {
         let screens = NSScreen.screens
         guard !screens.isEmpty else {
-            timing?("SCK rect immediate: no screens — fallback")
+            timing?("SCK rect immediate: no screens")
             return nil
         }
 
@@ -234,12 +143,8 @@ class ScreenCaptureManager {
         // captured with the raw AppKit frame come back vertically shifted with a
         // black stripe where the rect fell off the display (#291, #294).
         let primaryHeight = screens[0].frame.maxY
-        let captures = await withTaskGroup(
-            of: ScreenCapture?.self,
-            returning: [ScreenCapture].self
-        ) { group in
-            for (index, screen) in screens.enumerated() {
-                group.addTask {
+        let captureTasks = screens.enumerated().map { index, screen in
+            Task<ScreenCapture?, Never> { @MainActor in
                     let appKitFrame = screen.frame
                     let rect = CGRect(
                         x: appKitFrame.origin.x,
@@ -250,33 +155,32 @@ class ScreenCaptureManager {
                     config.width = Int(rect.width * screen.backingScaleFactor)
                     config.height = Int(rect.height * screen.backingScaleFactor)
                     config.showsCursor = showsCursor
+                    // Rectangle screenshots omit window framing by default on
+                    // macOS 26. Preserve the shadows visible on the desktop.
+                    config.ignoreShadows = false
                     config.displayIntent = .local
                     config.dynamicRange = .sdr
                     timing?("SCK rect capture begin screen=\(index) rect=\(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.width))x\(Int(rect.height))")
                     let result = await captureScreenshotOutput(rect: rect, configuration: config)
                     guard
-                        result.error == nil,
-                        let output = result.output,
-                        let image = output.sdrImage ?? output.hdrImage
+                        result.errorDescription == nil,
+                        let image = result.image
                     else {
-                        let reason = result.error?.localizedDescription ?? "no image returned"
+                        let reason = result.errorDescription ?? "no image returned"
                         timing?("SCK rect capture failed screen=\(index) error=\(reason)")
                         return nil
                     }
                     timing?("SCK rect capture end screen=\(index) pixels=\(image.width)x\(image.height)")
                     return ScreenCapture(screen: screen, image: image)
-                }
             }
-
-            var results: [ScreenCapture] = []
-            for await capture in group {
-                if let capture { results.append(capture) }
-            }
-            return results
+        }
+        var captures: [ScreenCapture] = []
+        for task in captureTasks {
+            if let capture = await task.value { captures.append(capture) }
         }
 
         guard captures.count == screens.count else {
-            timing?("SCK rect immediate: partial captures \(captures.count)/\(screens.count) — fallback")
+            timing?("SCK rect immediate: partial captures \(captures.count)/\(screens.count)")
             return nil
         }
 
@@ -285,15 +189,24 @@ class ScreenCaptureManager {
     }
 
     @available(macOS 26.0, *)
+    private struct ScreenshotResult: Sendable {
+        let image: CGImage?
+        let errorDescription: String?
+    }
+
+    @available(macOS 26.0, *)
     private static func captureScreenshotOutput(
         rect: CGRect,
         configuration: SCScreenshotConfiguration
-    ) async -> (output: SCScreenshotOutput?, error: Error?) {
+    ) async -> ScreenshotResult {
         await withCheckedContinuation { continuation in
             SCScreenshotManager.captureScreenshot(rect: rect, configuration: configuration) {
                 output,
                 error in
-                continuation.resume(returning: (output, error))
+                continuation.resume(returning: ScreenshotResult(
+                    image: output?.sdrImage ?? output?.hdrImage,
+                    errorDescription: error?.localizedDescription
+                ))
             }
         }
     }
@@ -322,42 +235,6 @@ class ScreenCaptureManager {
 
         context.interpolationQuality = .medium
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return context.makeImage() ?? image
-    }
-
-    private static func imageByDrawingCursor(
-        _ cursor: CursorCapture, onto image: CGImage, screen: NSScreen, mouseLocation: NSPoint
-    ) -> CGImage {
-        guard screen.frame.contains(mouseLocation) else { return image }
-
-        guard
-            let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
-            let context = CGContext(
-                data: nil,
-                width: image.width,
-                height: image.height,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return image }
-
-        let imageRect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        context.draw(image, in: imageRect)
-
-        let scaleX = CGFloat(image.width) / screen.frame.width
-        let scaleY = CGFloat(image.height) / screen.frame.height
-
-        let localMouse = NSPoint(
-            x: mouseLocation.x - screen.frame.minX,
-            y: mouseLocation.y - screen.frame.minY)
-        let cursorRect = CGRect(
-            x: (localMouse.x - cursor.hotSpot.x) * scaleX,
-            y: (localMouse.y - cursor.hotSpot.y) * scaleY,
-            width: cursor.size.width * scaleX,
-            height: cursor.size.height * scaleY)
-        context.draw(cursor.image, in: cursorRect)
-
         return context.makeImage() ?? image
     }
 
@@ -412,68 +289,34 @@ class ScreenCaptureManager {
 
                 // Capture all displays concurrently
                 timing?("SCScreenshot capture group begin pairs=\(pairs.count)")
-                let captures = await withTaskGroup(
-                    of: ScreenCapture?.self, returning: [ScreenCapture].self
-                ) { group in
-                    for (index, pair) in pairs.enumerated() {
-                        let (display, screen) = pair
-                        group.addTask {
-                            if #available(macOS 14.0, *) {
-                                // SCScreenshotManager: single-shot API, no stream overhead
-                                timing?("SCScreenshotManager capture begin display=\(index)")
-                                let filter = SCContentFilter(
-                                    display: display, excludingWindows: excludedSCWindows)
-                                let config = SCStreamConfiguration()
-                                let scale = Int(screen.backingScaleFactor)
-                                config.width = display.width * scale
-                                config.height = display.height * scale
-                                config.showsCursor = UserDefaults.standard.bool(
-                                    forKey: "captureCursor")
-                                config.captureResolution = .best
+                let captureTasks = pairs.enumerated().map { index, pair in
+                    let (display, screen) = pair
+                    return Task<ScreenCapture?, Never> { @MainActor in
+                            timing?("SCScreenshotManager capture begin display=\(index)")
+                            let filter = SCContentFilter(
+                                display: display, excludingWindows: excludedSCWindows)
+                            let config = SCStreamConfiguration()
+                            let scale = Int(screen.backingScaleFactor)
+                            config.width = display.width * scale
+                            config.height = display.height * scale
+                            config.showsCursor = UserDefaults.standard.bool(forKey: "captureCursor")
+                            config.captureResolution = .best
 
-                                guard
-                                    let image = try? await SCScreenshotManager.captureImage(
-                                        contentFilter: filter, configuration: config
-                                    )
-                                else {
-                                    timing?("SCScreenshotManager capture failed display=\(index)")
-                                    return nil
-                                }
-                                timing?("SCScreenshotManager capture end display=\(index) pixels=\(image.width)x\(image.height)")
-                                return ScreenCapture(screen: screen, image: image)
-                            } else {
-                                // macOS 12.3–13.x: use CGWindowListCreateImage which returns
-                                // a CGImage directly — no pixel buffer format ambiguity.
-                                // Convert the AppKit screen frame (bottom-left origin) to the
-                                // CGDisplay coordinate space (top-left origin) for the capture rect.
-                                let mainHeight =
-                                    NSScreen.screens.first?.frame.height ?? screen.frame.height
-                                let cgRect = CGRect(
-                                    x: screen.frame.origin.x,
-                                    y: mainHeight - screen.frame.origin.y - screen.frame.height,
-                                    width: screen.frame.width,
-                                    height: screen.frame.height)
-                                timing?("fallback CGWindowListCreateImage begin display=\(index)")
-                                guard
-                                    let image = CGWindowListCreateImage(
-                                        cgRect, .optionAll, kCGNullWindowID, .bestResolution
-                                    )
-                                else {
-                                    timing?("fallback CGWindowListCreateImage failed display=\(index)")
-                                    return nil
-                                }
-                                timing?("fallback CGWindowListCreateImage end display=\(index) pixels=\(image.width)x\(image.height)")
-                                return ScreenCapture(screen: screen, image: image)
+                            guard let image = try? await SCScreenshotManager.captureImage(
+                                contentFilter: filter, configuration: config
+                            ) else {
+                                timing?("SCScreenshotManager capture failed display=\(index)")
+                                return nil
                             }
-                        }
+                            timing?("SCScreenshotManager capture end display=\(index) pixels=\(image.width)x\(image.height)")
+                            return ScreenCapture(screen: screen, image: image)
                     }
-                    var results: [ScreenCapture] = []
-                    for await capture in group {
-                        if let capture = capture {
-                            results.append(capture)
-                        }
+                }
+                var captures: [ScreenCapture] = []
+                for task in captureTasks {
+                    if let capture = await task.value {
+                        captures.append(capture)
                     }
-                    return results
                 }
                 timing?("SCScreenshot capture group end captures=\(captures.count)")
 
@@ -491,54 +334,39 @@ class ScreenCaptureManager {
     // MARK: - Single window capture (with transparency)
 
     /// Captures a single window by its CGWindowID, returning an image with transparent corners.
-    /// On macOS 14+, uses `desktopIndependentWindow` filter for clean transparent background.
-    /// On macOS 12–13, uses `CGWindowListCreateImage` targeting the specific window.
+    /// `desktopIndependentWindow` preserves the window's transparent regions.
     static func captureWindow(windowID: CGWindowID, screen: NSScreen) async -> CGImage? {
-        func captureViaWindowList() -> CGImage? {
-            CGWindowListCreateImage(.null, .optionIncludingWindow, windowID, .bestResolution)
-        }
+        guard
+            let content = try? await SCShareableContent.excludingDesktopWindows(
+                false, onScreenWindowsOnly: true),
+            let scWindow = content.windows.first(where: { CGWindowID($0.windowID) == windowID })
+        else { return nil }
 
-        if #available(macOS 14.0, *) {
-            guard
-                let content = try? await SCShareableContent.excludingDesktopWindows(
-                    false, onScreenWindowsOnly: true)
-            else { return captureViaWindowList() }
-            guard
-                let scWindow = content.windows.first(where: { CGWindowID($0.windowID) == windowID })
-            else { return captureViaWindowList() }
-
-            let filter: SCContentFilter
-            if #available(macOS 14.2, *) {
-                filter = SCContentFilter(desktopIndependentWindow: scWindow)
-            } else {
-                guard
-                    let display = content.displays.first(where: {
-                        let screenID =
-                            screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-                            as? CGDirectDisplayID
-                        return screenID != nil && $0.displayID == screenID!
-                    }) ?? content.displays.first
-                else { return captureViaWindowList() }
-                let otherWindows = content.windows.filter { CGWindowID($0.windowID) != windowID }
-                filter = SCContentFilter(display: display, excludingWindows: otherWindows)
-            }
-
-            let config = SCStreamConfiguration()
-            let scale = Int(screen.backingScaleFactor)
-            config.width = Int(scWindow.frame.width) * scale
-            config.height = Int(scWindow.frame.height) * scale
-            config.showsCursor = false
-            config.captureResolution = .best
-
-            guard
-                let image = try? await SCScreenshotManager.captureImage(
-                    contentFilter: filter, configuration: config
-                )
-            else { return captureViaWindowList() }
-            return image
+        let filter: SCContentFilter
+        if #available(macOS 14.2, *) {
+            filter = SCContentFilter(desktopIndependentWindow: scWindow)
         } else {
-            // macOS 12.3–13.x: CGWindowListCreateImage targeting the specific window
-            return captureViaWindowList()
+            guard
+                let display = content.displays.first(where: {
+                    let screenID =
+                        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+                        as? CGDirectDisplayID
+                    return screenID != nil && $0.displayID == screenID!
+                }) ?? content.displays.first
+            else { return nil }
+            let otherWindows = content.windows.filter { CGWindowID($0.windowID) != windowID }
+            filter = SCContentFilter(display: display, excludingWindows: otherWindows)
         }
+
+        let config = SCStreamConfiguration()
+        let scale = Int(screen.backingScaleFactor)
+        config.width = Int(scWindow.frame.width) * scale
+        config.height = Int(scWindow.frame.height) * scale
+        config.showsCursor = false
+        config.captureResolution = .best
+
+        return try? await SCScreenshotManager.captureImage(
+            contentFilter: filter, configuration: config
+        )
     }
 }

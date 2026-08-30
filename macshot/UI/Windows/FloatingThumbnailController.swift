@@ -127,28 +127,6 @@ enum ImageContextMenu {
         return root
     }
 
-    static func shareItem(fileURL: URL, target: AnyObject, action: Selector) -> NSMenuItem {
-        let root = item(title: L("Share"), symbolName: "square.and.arrow.up", action: nil, target: nil)
-        let submenu = NSMenu()
-        let services = NSSharingService.sharingServices(forItems: [fileURL])
-        if services.isEmpty {
-            let empty = NSMenuItem(title: L("No Share Services"), action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            submenu.addItem(empty)
-        } else {
-            for service in services {
-                let serviceItem = NSMenuItem(title: service.title, action: action, keyEquivalent: "")
-                serviceItem.target = target
-                serviceItem.representedObject = service
-                serviceItem.image = service.image
-                serviceItem.image?.size = NSSize(width: 16, height: 16)
-                submenu.addItem(serviceItem)
-            }
-        }
-        root.submenu = submenu
-        return root
-    }
-
     private static func orderedApplicationURLs(for fileURL: URL) -> [URL] {
         var result: [URL] = []
         if let defaultApp = NSWorkspace.shared.urlForApplication(toOpen: fileURL) {
@@ -222,9 +200,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     var onSaveAs:   (() -> Void)?
     var onPin:      (() -> Void)?
     var onEdit:     (() -> Void)?
-    #if !OFFLINE
-    var onUpload:   (() -> Void)?
-    #endif
     var onDelete:   (() -> Void)?
     var onCloseAll: (() -> Void)?
     var onSaveAll:  (() -> Void)?
@@ -295,9 +270,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         view.onSave     = { [weak self] in self?.onSave?();     self?.dismiss() }
         view.onPin      = { [weak self] in self?.onPin?();      self?.dismiss() }
         view.onEdit     = { [weak self] in self?.onEdit?();     self?.dismiss() }
-        #if !OFFLINE
-        view.onUpload   = { [weak self] in self?.onUpload?();   self?.dismiss() }
-        #endif
         view.onDelete   = { [weak self] in self?.onDelete?();   self?.dismiss() }
         view.onCloseAll = { [weak self] in self?.onCloseAll?() }
         view.onSaveAll  = { [weak self] in self?.onSaveAll?() }
@@ -394,9 +366,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
         menu.addItem(ImageContextMenu.item(title: L("Open in Editor"), symbolName: "pencil", action: #selector(contextOpenEditor), target: self, keyEquivalent: "e"))
         menu.addItem(ImageContextMenu.item(title: L("Pin to Screen"), symbolName: "pin.fill", action: #selector(contextPin), target: self))
-        #if !OFFLINE
-        menu.addItem(ImageContextMenu.item(title: L("Upload"), symbolName: "icloud.and.arrow.up", action: #selector(contextUpload), target: self))
-        #endif
         let quickLookItem = ImageContextMenu.item(title: L("Quick Look"), symbolName: "eye", action: #selector(contextQuickLook), target: self, keyEquivalent: " ")
         quickLookItem.keyEquivalentModifierMask = []
         menu.addItem(quickLookItem)
@@ -408,7 +377,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         if let fileURL = makeCurrentImageFileURL() {
             menu.addItem(NSMenuItem.separator())
             menu.addItem(ImageContextMenu.openWithItem(fileURL: fileURL, target: self, action: #selector(contextOpenWith(_:))))
-            menu.addItem(ImageContextMenu.shareItem(fileURL: fileURL, target: self, action: #selector(contextShare(_:))))
         }
 
         menu.addItem(NSMenuItem.separator())
@@ -427,9 +395,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     @objc private func contextSave() { onSave?(); dismiss() }
     @objc private func contextSaveAs() { onSaveAs?(); dismiss() }
     @objc private func contextPin() { onPin?(); dismiss() }
-    #if !OFFLINE
-    @objc private func contextUpload() { onUpload?(); dismiss() }
-    #endif
     @objc private func contextOpenEditor() { onEdit?(); dismiss() }
     @objc private func contextDelete() { onDelete?(); dismiss() }
     @objc private func contextCloseAll() { onCloseAll?() }
@@ -462,11 +427,6 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         )
     }
 
-    @objc private func contextShare(_ sender: NSMenuItem) {
-        guard let service = sender.representedObject as? NSSharingService,
-              let fileURL = makeCurrentImageFileURL() else { return }
-        service.perform(withItems: [fileURL])
-    }
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { quickLookURL == nil ? 0 : 1 }
 
@@ -685,9 +645,6 @@ private class ThumbnailView: NSView {
     var onSave:     (() -> Void)?
     var onPin:      (() -> Void)?
     var onEdit:     (() -> Void)?
-    #if !OFFLINE
-    var onUpload:   (() -> Void)?
-    #endif
     var onDelete:   (() -> Void)?
     var onCloseAll: (() -> Void)?
     var onSaveAll:  (() -> Void)?
@@ -724,9 +681,6 @@ private class ThumbnailView: NSView {
     private var closeBtnRect:  NSRect = .zero
     private var pinBtnRect:    NSRect = .zero
     private var editBtnRect:   NSRect = .zero
-    #if !OFFLINE
-    private var uploadBtnRect: NSRect = .zero
-    #endif
     private var copyBtnRect:   NSRect = .zero
     private var saveBtnRect:   NSRect = .zero
 
@@ -825,9 +779,6 @@ private class ThumbnailView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         var rects = [closeBtnRect, pinBtnRect, editBtnRect, copyBtnRect, saveBtnRect]
-        #if !OFFLINE
-        rects.insert(uploadBtnRect, at: 3)
-        #endif
         let hit = rects.first { $0.contains(p) } ?? .zero
         if hit != hoveredRect {
             hoveredRect = hit
@@ -892,9 +843,6 @@ private class ThumbnailView: NSView {
             (NSPoint(x: r.maxX - pad - cornerD/2, y: r.maxY - pad - cornerD/2), "pin.fill"),
             (NSPoint(x: r.minX + pad + cornerD/2, y: r.minY + pad + cornerD/2), "pencil"),
         ]
-        #if !OFFLINE
-        cornerDefs.append((NSPoint(x: r.maxX - pad - cornerD/2, y: r.minY + pad + cornerD/2), "icloud.and.arrow.up"))
-        #endif
 
         var cornerRects: [NSRect] = []
         for (center, symbol) in cornerDefs {
@@ -924,9 +872,6 @@ private class ThumbnailView: NSView {
             closeBtnRect  = cornerRects[0]
             pinBtnRect    = cornerRects[1]
             editBtnRect   = cornerRects[2]
-            #if !OFFLINE
-            uploadBtnRect = cornerRects[3]
-            #endif
         }
 
         // Center action buttons: Copy + Save
@@ -1041,9 +986,6 @@ private class ThumbnailView: NSView {
         if closeBtnRect.contains(p)  { onClose?();  return }
         if pinBtnRect.contains(p)    { onPin?();    return }
         if editBtnRect.contains(p)   { onEdit?();   return }
-        #if !OFFLINE
-        if uploadBtnRect.contains(p) { onUpload?(); return }
-        #endif
         if copyBtnRect.contains(p)   { onCopy?();   return }
         if saveBtnRect.contains(p)   { onSave?();   return }
 
@@ -1127,9 +1069,6 @@ private class ThumbnailView: NSView {
 
     private func actionButtonRect(containing point: NSPoint) -> NSRect? {
         var rects = [closeBtnRect, pinBtnRect, editBtnRect, copyBtnRect, saveBtnRect]
-        #if !OFFLINE
-        rects.insert(uploadBtnRect, at: 3)
-        #endif
         return rects.first { !$0.isEmpty && $0.contains(point) }
     }
 

@@ -116,11 +116,7 @@ final class RecordingEngine: NSObject {
         pauseStartTime = nil
         state = .recording
         writerSession?.resume(addingPausedDuration: pausedFor)
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            self.elapsedSeconds += 1
-            self.onProgress?(self.elapsedSeconds)
-        }
+        startProgressTimer()
         onPauseChanged?(false)
     }
 
@@ -216,6 +212,15 @@ final class RecordingEngine: NSObject {
             self.streamOutput = output
 
             let stream = SCStream(filter: filter, configuration: config, delegate: output)
+            // Take ownership before the stream can go live. Everything below can
+            // throw, and the task can be cancelled — both `finalizeCapture()` and
+            // the `catch` need a handle to call `stopCapture()` on. Assigning only
+            // after `startCapture()` leaves a window where the local `stream`
+            // deallocates while the daemon is already capturing. replayd then
+            // pushes frames into a dead queue for the lifetime of the login
+            // session (err=-16665 "Client terminated the queue"), once per frame
+            // interval, with no way to stop it short of killing replayd.
+            self.stream = stream
             try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: recordingQueue)
             if #available(macOS 13.0, *) {
                 let recordAudio = UserDefaults.standard.bool(forKey: "recordSystemAudio")
@@ -224,7 +229,6 @@ final class RecordingEngine: NSObject {
                 }
             }
             try await stream.startCapture()
-            self.stream = stream
 
             // Start mic capture if enabled and authorized (permission resolved before capture started)
             if UserDefaults.standard.bool(forKey: "recordMicAudio") &&
@@ -234,14 +238,16 @@ final class RecordingEngine: NSObject {
 
             await MainActor.run {
                 self.elapsedSeconds = 0
-                self.progressTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                    guard let self = self else { return }
-                    self.elapsedSeconds += 1
-                    self.onProgress?(self.elapsedSeconds)
-                }
+                self.startProgressTimer()
             }
 
         } catch {
+            // Never leave a started stream running behind a failed setup.
+            if let stream = self.stream {
+                try? await stream.stopCapture()
+                self.stream = nil
+            }
+            self.streamOutput = nil
             await MainActor.run { self.fail(error) }
         }
     }
@@ -291,6 +297,20 @@ final class RecordingEngine: NSObject {
         session.addInput(deviceInput)
 
         let dataOutput = AVCaptureAudioDataOutput()
+        // Keep the delegate format stable even when a Bluetooth device changes
+        // profiles after capture starts. AVAssetWriter can encode a constant
+        // native PCM format to AAC, but changing sample formats within one
+        // writer track corrupts timing and pitch. Let AVFoundation normalize at
+        // the capture boundary instead of maintaining a second per-buffer
+        // converter in the writer.
+        dataOutput.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 48_000,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
         let delegate = MicCaptureDelegate()
         // Deliver mic samples straight to the queue-confined writer session.
         let writer = writerSession
@@ -314,6 +334,22 @@ final class RecordingEngine: NSObject {
         micCaptureSession = nil
         micDataOutput = nil
         micDelegate = nil
+    }
+
+    private func startProgressTimer() {
+        progressTimer?.invalidate()
+        progressTimer = Timer.scheduledTimer(
+            timeInterval: 1.0,
+            target: self,
+            selector: #selector(progressTimerDidFire(_:)),
+            userInfo: nil,
+            repeats: true
+        )
+    }
+
+    @objc private func progressTimerDidFire(_ timer: Timer) {
+        elapsedSeconds += 1
+        onProgress?(elapsedSeconds)
     }
 
 
@@ -353,10 +389,13 @@ final class RecordingEngine: NSObject {
 
 // MARK: - SCStreamOutput
 
-private class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+/// ScreenCaptureKit invokes this delegate on the sampleHandlerQueue supplied to
+/// SCStream, not on MainActor. Keep the whole adapter outside the project's
+/// default MainActor isolation.
+private nonisolated final class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     var onFrame: ((CVPixelBuffer, CMTime) -> Void)?
     var onAudioSample: ((CMSampleBuffer) -> Void)?
-    var onStopped: (() -> Void)?
+    var onStopped: (@MainActor @Sendable () -> Void)?
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         switch type {
@@ -366,21 +405,27 @@ private class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate 
             onFrame?(pixelBuffer, pts)
         case .audio:
             onAudioSample?(sampleBuffer)
+        case .microphone:
+            // The app currently captures the selected microphone through
+            // AVCaptureSession, not SCStream, so this output type is not added.
+            break
         @unknown default:
             break
         }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        DispatchQueue.main.async { [weak self] in
-            self?.onStopped?()
+        let stopped = onStopped
+        DispatchQueue.main.async {
+            stopped?()
         }
     }
 }
 
 // MARK: - Mic AVCaptureAudioDataOutput delegate
 
-private class MicCaptureDelegate: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+/// AVCapture invokes this delegate on `macshot.recording`.
+private nonisolated final class MicCaptureDelegate: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     var onSample: ((CMSampleBuffer) -> Void)?
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -393,7 +438,7 @@ private class MicCaptureDelegate: NSObject, AVCaptureAudioDataOutputSampleBuffer
 private extension CMSampleBuffer {
     /// Create a copy of this audio sample buffer with timestamps shifted back
     /// by the given pause duration, so the output has no time gaps.
-    func adjustingTime(by pauseDuration: TimeInterval) -> CMSampleBuffer? {
+    nonisolated func adjustingTime(by pauseDuration: TimeInterval) -> CMSampleBuffer? {
         guard pauseDuration > 0 else { return self }
         let offset = CMTimeMakeWithSeconds(pauseDuration, preferredTimescale: 44100)
         let pts = CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(self), offset)
@@ -419,7 +464,10 @@ private extension CMSampleBuffer {
 /// nonisolated; it's compared on the recording queue, not the main actor.
 private enum MP4WriterMode: Int, Sendable { case recording, paused, finishing, finished }
 
-private final class MP4WriterSession: @unchecked Sendable {
+/// This is deliberately not MainActor-isolated. Every mutable member is
+/// confined to `queue`, and all entry points either assert that queue or enqueue
+/// their work onto it.
+private nonisolated final class MP4WriterSession: @unchecked Sendable {
     let queue: DispatchQueue
     private var mode: MP4WriterMode = .recording
     private var pauseOffset: TimeInterval = 0
@@ -575,6 +623,11 @@ private final class MP4WriterSession: @unchecked Sendable {
                     // Read writer status/error back ON the queue (the only place
                     // that touches the writer) rather than in this callback thread.
                     self.queue.async {
+                        guard let writer = self.assetWriter else {
+                            self.tearDown()
+                            cont.resume(throwing: CocoaError(.fileWriteUnknown))
+                            return
+                        }
                         let status = writer.status
                         let error = writer.error
                         let frames = self.frameCount
