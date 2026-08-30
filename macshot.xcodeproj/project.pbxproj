@@ -12,7 +12,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		2F4EB1222F61B60100B71643 /* macshot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = macshot.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2F4EB1222F61B60100B71643 /* macshot - dev.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "macshot - dev.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -60,7 +60,7 @@
 		2F4EB1232F61B60100B71643 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				2F4EB1222F61B60100B71643 /* macshot.app */,
+				2F4EB1222F61B60100B71643 /* macshot - dev.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -89,7 +89,7 @@
 				AA0000052F61B60100B71643 /* WebP */,
 			);
 			productName = macshot;
-			productReference = 2F4EB1222F61B60100B71643 /* macshot.app */;
+			productReference = 2F4EB1222F61B60100B71643 /* macshot - dev.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -115,6 +115,43 @@
 				ja,
 				"zh-Hant",
 				Base,
+				hi,
+				ar,
+				hr,
+				hu,
+				vi,
+				sk,
+				id,
+				"zh-Hans",
+				sr,
+				it,
+				sv,
+				ko,
+				bn,
+				ta,
+				ms,
+				nb,
+				ca,
+				th,
+				nl,
+				cs,
+				pl,
+				da,
+				tr,
+				de,
+				el,
+				"pt-BR",
+				es,
+				pt,
+				fil,
+				ro,
+				fa,
+				fi,
+				ru,
+				fr,
+				bg,
+				uk,
+				he,
 			);
 			mainGroup = 2F4EB1192F61B60100B71643;
 			minimizedProjectReferenceProxies = 1;

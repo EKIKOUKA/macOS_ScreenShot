@@ -289,6 +289,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         updaterController.updater.automaticallyDownloadsUpdates = false
         setupMainMenu()
         setupStatusBar()
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(keyboardInputSourceDidChange),
+            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil)
         if UserDefaults.standard.bool(forKey: "hideMenuBarIcon") {
             setMenuBarIconVisible(false)
         }
@@ -552,6 +557,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         overlayControllerPool.removeAll()
         HotkeyManager.shared.unregister()
+        DistributedNotificationCenter.default().removeObserver(self)
         if macshotSignalLogFd >= 0 {
             close(macshotSignalLogFd)
             macshotSignalLogFd = -1
@@ -589,12 +595,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         appMenu.addItem(withTitle: "Quit macshot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+
+        let fileMenu = NSMenu(title: "File")
+        // Standard Close Window (Cmd+W) — routes to NSWindow.performClose(_:) via the
+        // responder chain, so it closes whichever window is key (editor, settings, etc.)
+        // without any window-specific handling.
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenuItem.submenu = fileMenu
+
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
 
         let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        let undoItem = NSMenuItem(title: L("Undo"), action: Selector(("undo:")), keyEquivalent: "")
+        EditorCommandShortcutManager.applyPrimaryMenuShortcut(for: .undo, to: undoItem)
+        editMenu.addItem(undoItem)
+        let redoItem = NSMenuItem(title: L("Redo"), action: Selector(("redo:")), keyEquivalent: "")
+        EditorCommandShortcutManager.applyPrimaryMenuShortcut(for: .redo, to: redoItem)
+        editMenu.addItem(redoItem)
         editMenu.addItem(NSMenuItem.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -1349,6 +1369,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         openSettings()
     }
 
+    @objc private func keyboardInputSourceDidChange() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.rebuildStatusBarMenu()
+            self.settingsController?.refreshShortcutDisplaysForKeyboardLayout()
+        }
+    }
+
     @objc private func spaceDidChange() {
         guard !overlayControllers.isEmpty else { return }
         dismissOverlays()
@@ -1931,6 +1959,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                 self?.registerHotkey()
                 self?.rebuildStatusBarMenu()
             }
+            settingsController?.onEditorCommandShortcutChanged = { [weak self] in
+                self?.setupMainMenu()
+            }
         }
         settingsController?.showWindow()
     }
@@ -2262,9 +2293,10 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             } else {
                 let overlay = WebcamOverlay(screen: screen)
                 let position = WebcamPosition(rawValue: UserDefaults.standard.string(forKey: "webcamPosition") ?? "bottomRight") ?? .bottomRight
-                let wcSize = WebcamSize(rawValue: UserDefaults.standard.string(forKey: "webcamSize") ?? "medium") ?? .medium
                 let shape = WebcamShape(rawValue: UserDefaults.standard.string(forKey: "webcamShape") ?? "circle") ?? .circle
-                overlay.configure(position: position, size: wcSize, shape: shape, recordingRect: rect)
+                overlay.configure(
+                    position: position, size: WebcamSize.savedPoints,
+                    shape: shape, recordingRect: rect)
                 overlay.startPreview(deviceUID: UserDefaults.standard.string(forKey: "selectedCameraDeviceUID"))
                 overlay.setDraggable(false)
                 overlay.orderFrontRegardless()
@@ -2539,6 +2571,26 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController) {
         scrollCaptureController?.stopSession()
         // onSessionDone fires asynchronously via handleScrollCaptureCompleted
+    }
+
+    func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController) {
+        // Esc cancels scroll capture: tear down WITHOUT delivering an image
+        // (cancelSession never fires onSessionDone), so nothing is saved, copied,
+        // or added to history. Mirrors the Accessibility-denied teardown block.
+        let captureController = scrollCaptureController
+        scrollCaptureController = nil
+        // Detach callbacks first so even an already-in-flight initial capture
+        // cannot report completion after cancellation.
+        captureController?.onStripAdded = nil
+        captureController?.onPreviewUpdated = nil
+        captureController?.onAutoScrollStarted = nil
+        captureController?.onSessionDone = nil
+        captureController?.cancelSession()
+        scrollCapturePreviewPanel?.close()
+        scrollCapturePreviewPanel = nil
+        scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
+        scrollCaptureOverlayController = nil
+        dismissOverlays()
     }
 
     func overlayDidRequestAccessibilityPermission(_ controller: OverlayWindowController) {
