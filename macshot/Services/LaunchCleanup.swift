@@ -7,7 +7,7 @@ import Foundation
 // Every cleanup we do at launch boils down to this operation — sharing
 // the implementation keeps each cleaner down to declarative config.
 
-enum DirectorySweeper {
+nonisolated enum DirectorySweeper {
 
     /// Result of a sweep, handy for logging.
     struct Result {
@@ -110,7 +110,7 @@ enum DirectorySweeper {
 /// One discrete cleanup task that runs at app launch. Each implementation
 /// encodes a single rule ("sweep X older than Y") and nothing else —
 /// add a new cleaner by conforming, then registering in `LaunchCleanup.all`.
-protocol LaunchCleaner {
+nonisolated protocol LaunchCleaner: Sendable {
     /// Short name used for debug logging.
     var name: String { get }
     /// Do the work. Expected to run quickly (I/O only) and return. The
@@ -121,7 +121,7 @@ protocol LaunchCleaner {
 
 // MARK: - Registry
 
-enum LaunchCleanup {
+nonisolated enum LaunchCleanup {
 
     /// All cleaners that should run on launch. Order doesn't matter.
     /// Adding a new leak handler is a one-line addition here plus a new

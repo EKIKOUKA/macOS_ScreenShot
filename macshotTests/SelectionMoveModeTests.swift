@@ -1,10 +1,9 @@
 import Cocoa
 import XCTest
 
-@MainActor
-final class SelectionMoveModeTests: XCTestCase {
-    private let selection = NSRect(x: 80, y: 60, width: 200, height: 150)
-    private let settings: [String: Any?] = [
+nonisolated final class SelectionMoveModeTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private let selection = NSRect(x: 80, y: 60, width: 200, height: 150)
+    @MainActor private let settings: [String: Any?] = [
         "startCapturesInMoveMode": true,
         "rememberLastTool": false,
         "boundarySnapEnabled": false,
@@ -13,27 +12,27 @@ final class SelectionMoveModeTests: XCTestCase {
         "beautifyEnabled": false,
     ]
 
-    private func makeOverlay() -> OverlayView {
+    @MainActor private func makeOverlay() -> OverlayView {
         let view = OverlayView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
         view.screenshotImage = ImageProbe.quadrantImage(width: 500, height: 400)
         view.applySelection(selection)
         return view
     }
 
-    private func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+    @MainActor private func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
         NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     }
 
-    private func drag(_ view: OverlayView, from start: NSPoint, to end: NSPoint) {
+    @MainActor private func drag(_ view: OverlayView, from start: NSPoint, to end: NSPoint) {
         view.mouseDown(with: mouse(.leftMouseDown, at: start))
         view.mouseDragged(with: mouse(.leftMouseDragged, at: end))
         view.mouseUp(with: mouse(.leftMouseUp, at: end))
     }
 
-    func testFreshCaptureMovesWithoutDrawingAndKeepsItsSize() {
+    @MainActor func testFreshCaptureMovesWithoutDrawingAndKeepsItsSize() {
         withDefaults(settings) {
             let view = makeOverlay()
             XCTAssertFalse(view.toolHasOptionsRow)
@@ -47,7 +46,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testChoosingAToolArmsDrawingForTheRestOfTheCapture() {
+    @MainActor func testChoosingAToolArmsDrawingForTheRestOfTheCapture() {
         withDefaults(settings) {
             let view = makeOverlay()
             view.handleToolbarAction(.tool(.arrow))
@@ -59,7 +58,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testChoosingTheRememberedToolAlsoArmsDrawing() {
+    @MainActor func testChoosingTheRememberedToolAlsoArmsDrawing() {
         withDefaults(settings) {
             let view = makeOverlay()
             view.handleToolbarAction(.tool(view.currentTool))
@@ -69,7 +68,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testToolShortcutArmsDrawing() {
+    @MainActor func testToolShortcutArmsDrawing() {
         withDefaults(settings.merging(["overlayToolShortcuts": nil]) { _, new in new }) {
             ToolShortcutManager.setKey("a", for: .arrow)
             defer { ToolShortcutManager.setKey("a", for: .arrow) }
@@ -81,7 +80,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testResetAndNewCapturesReturnToMoveMode() {
+    @MainActor func testResetAndNewCapturesReturnToMoveMode() {
         withDefaults(settings) {
             let view = makeOverlay()
             view.handleToolbarAction(.tool(.pencil))
@@ -97,7 +96,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testDisablingMoveModeRestoresImmediateAnnotation() {
+    @MainActor func testDisablingMoveModeRestoresImmediateAnnotation() {
         withDefaults(settings.merging(["startCapturesInMoveMode": false]) { _, new in new }) {
             let view = makeOverlay()
             drag(view, from: NSPoint(x: 140, y: 120), to: NSPoint(x: 175, y: 145))
@@ -106,7 +105,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testMoveModeIsOptIn() {
+    @MainActor func testMoveModeIsOptIn() {
         withDefaults(settings.merging(["startCapturesInMoveMode": nil]) { _, new in new }) {
             XCTAssertFalse(OverlayView.startCapturesInMoveModeSetting)
             let view = makeOverlay()
@@ -116,7 +115,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testSettingIsReadWhenACaptureStarts() {
+    @MainActor func testSettingIsReadWhenACaptureStarts() {
         withDefaults(settings) {
             let view = makeOverlay()
             // Changing the preference mid-capture does not switch modes.
@@ -134,7 +133,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testRememberedColorSamplerDoesNotActUntilChosen() {
+    @MainActor func testRememberedColorSamplerDoesNotActUntilChosen() {
         let values = settings.merging([
             "rememberLastTool": true, "lastUsedTool": nil, "lastUsedColor": nil,
             "lastUsedColorOpacity": nil, "customColors": nil,
@@ -163,7 +162,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testEditorStillDrawsImmediately() {
+    @MainActor func testEditorStillDrawsImmediately() {
         withDefaults(settings) {
             let editor = EditorView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
             editor.screenshotImage = ImageProbe.quadrantImage(width: 500, height: 400)
@@ -174,7 +173,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testResizeHandlesStillResizeInMoveMode() {
+    @MainActor func testResizeHandlesStillResizeInMoveMode() {
         withDefaults(settings) {
             let view = makeOverlay()
             drag(view, from: NSPoint(x: selection.maxX, y: selection.maxY),
@@ -185,7 +184,7 @@ final class SelectionMoveModeTests: XCTestCase {
         }
     }
 
-    func testWindowSnapIsReleasedOnlyWhenTheSelectionMoves() {
+    @MainActor func testWindowSnapIsReleasedOnlyWhenTheSelectionMoves() {
         withDefaults(settings) {
             let view = makeOverlay()
             view.selectionIsWindowSnap = true

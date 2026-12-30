@@ -6,16 +6,16 @@ import XCTest
 /// when it has a default, so before `LenientDecoding.swift` existed, adding one
 /// field to a persisted model silently discarded every annotation in older
 /// captures — and, for the history index, every entry at once.
-final class LegacyDecodingTests: XCTestCase {
+nonisolated final class LegacyDecodingTests: MainActorTestCase, @unchecked Sendable {
 
     // MARK: - Annotations
 
     /// Exactly the fields `CodableAnnotation` required at its first version.
-    private let oldestAnnotationJSON = """
+    @MainActor private let oldestAnnotationJSON = """
     [{"tool":3,"startX":10,"startY":20,"endX":110,"endY":80,"colorRGBA":[1,0,0,1],"strokeWidth":4}]
     """
 
-    func testCaptureFromTheOldestFormatStillLoads() throws {
+    @MainActor func testCaptureFromTheOldestFormatStillLoads() throws {
         let annotations = try XCTUnwrap(
             AnnotationSerializer.decode(Data(oldestAnnotationJSON.utf8)),
             "a capture written before later fields existed must still open with its annotations")
@@ -33,20 +33,20 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(ann.lineStyle, .solid)
     }
 
-    func testEveryFieldMayBeAbsentExceptTool() throws {
+    @MainActor func testEveryFieldMayBeAbsentExceptTool() throws {
         let annotations = try XCTUnwrap(AnnotationSerializer.decode(Data("""
         [{"tool":0}]
         """.utf8)), "only the tool is genuinely required to draw an annotation")
         XCTAssertEqual(annotations.first?.tool, .pencil)
     }
 
-    func testAnnotationWithoutAToolIsSkipped() {
+    @MainActor func testAnnotationWithoutAToolIsSkipped() {
         XCTAssertNil(AnnotationSerializer.decode(Data("""
         [{"startX":1,"startY":2,"endX":3,"endY":4,"colorRGBA":[0,0,0,1],"strokeWidth":1}]
         """.utf8)), "an annotation with no tool can't be drawn, so it's dropped")
     }
 
-    func testOneCorruptAnnotationDoesNotDiscardTheOthers() throws {
+    @MainActor func testOneCorruptAnnotationDoesNotDiscardTheOthers() throws {
         let json = """
         [{"tool":0,"startX":0,"startY":0,"endX":5,"endY":5,"colorRGBA":[1,0,0,1],"strokeWidth":1},
          {"tool":"not-a-number"},
@@ -57,7 +57,7 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(annotations.map(\.tool), [.pencil, .rectangle])
     }
 
-    func testWrongTypedFieldFallsBackInsteadOfDiscardingTheAnnotation() throws {
+    @MainActor func testWrongTypedFieldFallsBackInsteadOfDiscardingTheAnnotation() throws {
         let json = """
         [{"tool":0,"startX":0,"startY":0,"endX":5,"endY":5,"colorRGBA":[1,0,0,1],"strokeWidth":"thick",
           "fontSize":"big","isBold":"yes","rotation":null}]
@@ -69,7 +69,7 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(ann.rotation, 0)
     }
 
-    func testUnknownFutureFieldsAreIgnored() throws {
+    @MainActor func testUnknownFutureFieldsAreIgnored() throws {
         // A capture written by a newer build must still open in an older one.
         let json = """
         [{"tool":0,"startX":0,"startY":0,"endX":5,"endY":5,"colorRGBA":[1,0,0,1],"strokeWidth":2,
@@ -80,7 +80,7 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(ann.strokeWidth, 2)
     }
 
-    func testTodaysFormatStillRoundTripsAfterTheLenientDecoder() throws {
+    @MainActor func testTodaysFormatStillRoundTripsAfterTheLenientDecoder() throws {
         let ann = AnnotationPersistenceTests.fullyPopulated(tool: .arrow)
         let data = try XCTUnwrap(AnnotationSerializer.encode([ann]))
         let decoded = try XCTUnwrap(AnnotationSerializer.decode(data)?.first)
@@ -91,7 +91,7 @@ final class LegacyDecodingTests: XCTestCase {
 
     // MARK: - Capture edit state
 
-    func testEditStateFromAnOlderBuildStillLoads() throws {
+    @MainActor func testEditStateFromAnOlderBuildStillLoads() throws {
         // Written before the blur/window-snap/custom-background fields existed.
         let json = """
         {"effectsPresetRaw":0,"effectsBrightness":0.2,"effectsContrast":1.1,
@@ -111,12 +111,12 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(state.effectsBrightness, 0.2, accuracy: 0.0001)
     }
 
-    func testEmptyEditStateObjectDecodesToDefaults() throws {
+    @MainActor func testEmptyEditStateObjectDecodesToDefaults() throws {
         let state = try XCTUnwrap(try? JSONDecoder().decode(CaptureEditState.self, from: Data("{}".utf8)))
         XCTAssertEqual(state, CaptureEditState())
     }
 
-    func testEditStateRoundTrips() throws {
+    @MainActor func testEditStateRoundTrips() throws {
         var state = CaptureEditState()
         state.beautifyEnabled = true
         state.beautifyStyleIndex = 7
@@ -132,7 +132,7 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(decoded, state)
     }
 
-    func testEditStateBoundsValuesBeforePassingThemToRendering() throws {
+    @MainActor func testEditStateBoundsValuesBeforePassingThemToRendering() throws {
         let data = Data("""
         {"effectsBrightness":3,"effectsContrast":-2,"effectsSaturation":5,"effectsSharpness":-1,
          "beautifyPadding":-10,"beautifyCornerRadius":-5,"beautifyShadowRadius":120,"beautifyBackgroundBlur":75}
@@ -158,7 +158,7 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(overlay.beautifyPadding, 48)
     }
 
-    func testBackgroundDefaultsOnAndCanBeTurnedOff() {
+    @MainActor func testBackgroundDefaultsOnAndCanBeTurnedOff() {
         var state = CaptureEditState()
         XCTAssertTrue(state.beautifyBackgroundEnabled)
         XCTAssertTrue(state.beautifyConfig().backgroundEnabled)
@@ -168,7 +168,7 @@ final class LegacyDecodingTests: XCTestCase {
 
     /// Every stored field has to be listed. A new one that is missing from
     /// `init(from:)` silently drops data saved by the current build.
-    func testEditStateCensusListsEveryStoredProperty() {
+    @MainActor func testEditStateCensusListsEveryStoredProperty() {
         let actual = Set(Reflect.propertyNames(of: CaptureEditState()))
         let expected: Set<String> = [
             "effectsPresetRaw", "effectsBrightness", "effectsContrast", "effectsSaturation", "effectsSharpness",
@@ -182,7 +182,7 @@ final class LegacyDecodingTests: XCTestCase {
 
     // MARK: - History index
 
-    func testHistoryIndexRowsSurviveMissingAndCorruptFields() throws {
+    @MainActor func testHistoryIndexRowsSurviveMissingAndCorruptFields() throws {
         // Row 1: oldest format. Row 2: corrupt. Row 3: current format.
         let json = """
         [{"id":"00000000-0000-0000-0000-000000000001","fileExtension":"png","timestamp":0,"pixelWidth":100,"pixelHeight":50},
@@ -200,7 +200,7 @@ final class LegacyDecodingTests: XCTestCase {
         XCTAssertEqual(rows[1].fileExtension, "jpg")
     }
 
-    func testHistoryRowMissingEverythingButIdStillLoads() throws {
+    @MainActor func testHistoryRowMissingEverythingButIdStillLoads() throws {
         let rows = try XCTUnwrap(
             LenientArrayDecoder.decode(ScreenshotHistory.IndexEntry.self, from: Data("""
             [{"id":"00000000-0000-0000-0000-000000000004"}]
@@ -211,16 +211,16 @@ final class LegacyDecodingTests: XCTestCase {
 
     // MARK: - LenientArrayDecoder itself
 
-    func testLenientArrayDecoderReturnsNilForNonArrayData() {
+    @MainActor func testLenientArrayDecoderReturnsNilForNonArrayData() {
         XCTAssertNil(LenientArrayDecoder.decode(CodableAnnotation.self, from: Data("{}".utf8)))
         XCTAssertNil(LenientArrayDecoder.decode(CodableAnnotation.self, from: Data("garbage".utf8)))
     }
 
-    func testLenientArrayDecoderReturnsNilWhenEveryElementIsCorrupt() {
+    @MainActor func testLenientArrayDecoderReturnsNilWhenEveryElementIsCorrupt() {
         XCTAssertNil(LenientArrayDecoder.decode(CodableAnnotation.self, from: Data("[{},{},{}]".utf8)))
     }
 
-    func testLenientArrayDecoderKeepsOrder() throws {
+    @MainActor func testLenientArrayDecoderKeepsOrder() throws {
         let json = "[" + (0..<5).map { #"{"tool":\#($0),"startX":\#($0)}"# }.joined(separator: ",") + "]"
         let decoded = try XCTUnwrap(LenientArrayDecoder.decode(CodableAnnotation.self, from: Data(json.utf8)))
         XCTAssertEqual(decoded.map(\.tool), [0, 1, 2, 3, 4])

@@ -4,10 +4,9 @@ import XCTest
 /// Inverting colours with a window-snapped selection used to flip the
 /// screenshot behind the overlay while leaving the captured window — the part
 /// that actually gets exported — in its original colours (issue #88).
-@MainActor
-final class InvertAndSnapTests: XCTestCase {
+nonisolated final class InvertAndSnapTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeOverlay() -> OverlayView {
+    @MainActor private func makeOverlay() -> OverlayView {
         let view = OverlayView()
         view.frame = NSRect(x: 0, y: 0, width: 200, height: 160)
         view.screenshotImage = ImageProbe.solidImage(
@@ -16,14 +15,14 @@ final class InvertAndSnapTests: XCTestCase {
         return view
     }
 
-    private func red(_ image: NSImage?) -> CGFloat? {
+    @MainActor private func red(_ image: NSImage?) -> CGFloat? {
         guard let image else { return nil }
         return ImageProbe.pixelColor(image, x: 5, y: 5)?.redComponent
     }
 
     // MARK: - The inversion itself
 
-    func testInvertedCopyReversesTheOrderOfTheChannels() throws {
+    @MainActor func testInvertedCopyReversesTheOrderOfTheChannels() throws {
         // CIColorInvert works in Core Image's linear space, so the result isn't
         // 1 - value in sRGB terms; what must hold is that a dark channel comes
         // back bright and a bright one comes back dark.
@@ -38,7 +37,7 @@ final class InvertAndSnapTests: XCTestCase {
         XCTAssertGreaterThan(pixel.greenComponent, pixel.redComponent)
     }
 
-    func testInvertingTwiceReturnsTheOriginalColours() throws {
+    @MainActor func testInvertingTwiceReturnsTheOriginalColours() throws {
         let source = ImageProbe.quadrantImage(width: 16, height: 16)
         let once = try XCTUnwrap(OverlayView.invertedCopy(of: source))
         let twice = try XCTUnwrap(OverlayView.invertedCopy(of: once))
@@ -51,7 +50,7 @@ final class InvertAndSnapTests: XCTestCase {
         }
     }
 
-    func testInvertedCopyKeepsTheSize() throws {
+    @MainActor func testInvertedCopyKeepsTheSize() throws {
         let source = ImageProbe.solidImage(width: 37, height: 11)
         let inverted = try XCTUnwrap(OverlayView.invertedCopy(of: source))
         XCTAssertEqual(inverted.size, source.size)
@@ -59,7 +58,7 @@ final class InvertAndSnapTests: XCTestCase {
 
     // MARK: - Invert with a snapped window
 
-    func testSnappedWindowPreviewKeepsEffectsWithAndWithoutShadows() throws {
+    @MainActor func testSnappedWindowPreviewKeepsEffectsWithAndWithoutShadows() throws {
         for shadow: CGFloat in [0, 20] {
             let overlay = makeOverlay()
             let windowImage = ImageProbe.solidImage(width: 100, height: 80,
@@ -91,7 +90,7 @@ final class InvertAndSnapTests: XCTestCase {
         }
     }
 
-    func testInvertFlipsTheSnappedWindowCaptureToo() throws {
+    @MainActor func testInvertFlipsTheSnappedWindowCaptureToo() throws {
         let overlay = makeOverlay()
         overlay.snappedWindowImage = ImageProbe.solidImage(
             width: 100, height: 80, color: CGColor(srgbRed: 0.9, green: 0.9, blue: 0.9, alpha: 1))
@@ -104,7 +103,7 @@ final class InvertAndSnapTests: XCTestCase {
                           "the window capture is what gets exported, so it has to invert as well")
     }
 
-    func testInvertStillFlipsTheScreenshot() throws {
+    @MainActor func testInvertStillFlipsTheScreenshot() throws {
         let overlay = makeOverlay()
         let before = try XCTUnwrap(red(overlay.screenshotImage))
         overlay.handleToolbarAction(.invertColors)
@@ -112,7 +111,7 @@ final class InvertAndSnapTests: XCTestCase {
         XCTAssertLessThan(after, before - 0.1, "a bright red screenshot must come back darker")
     }
 
-    func testUndoRestoresBothImages() throws {
+    @MainActor func testUndoRestoresBothImages() throws {
         let overlay = makeOverlay()
         overlay.snappedWindowImage = ImageProbe.solidImage(
             width: 100, height: 80, color: CGColor(srgbRed: 0.9, green: 0.9, blue: 0.9, alpha: 1))
@@ -127,7 +126,7 @@ final class InvertAndSnapTests: XCTestCase {
                        "undo has to put the window capture back too")
     }
 
-    func testRedoAppliesTheInversionAgain() throws {
+    @MainActor func testRedoAppliesTheInversionAgain() throws {
         let overlay = makeOverlay()
         overlay.snappedWindowImage = ImageProbe.solidImage(
             width: 100, height: 80, color: CGColor(srgbRed: 0.9, green: 0.9, blue: 0.9, alpha: 1))
@@ -142,7 +141,7 @@ final class InvertAndSnapTests: XCTestCase {
         XCTAssertLessThan(afterInvert, snapBefore - 0.3)
     }
 
-    func testInvertWorksWithoutASnappedWindow() throws {
+    @MainActor func testInvertWorksWithoutASnappedWindow() throws {
         let overlay = makeOverlay()
         let before = try XCTUnwrap(red(overlay.screenshotImage))
         overlay.handleToolbarAction(.invertColors)
@@ -150,7 +149,7 @@ final class InvertAndSnapTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(red(overlay.screenshotImage)), before - 0.1)
     }
 
-    func testFlippingDoesNotDisturbTheSnappedWindowImage() throws {
+    @MainActor func testFlippingDoesNotDisturbTheSnappedWindowImage() throws {
         // Only invert touches it; a flip must leave it alone rather than
         // restoring a nil over it on undo.
         let overlay = makeOverlay()

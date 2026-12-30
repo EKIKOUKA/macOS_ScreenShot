@@ -13,18 +13,18 @@ import XCTest
 /// Discord, YouTube and in browsers while AVFoundation still plays it, which is
 /// why the declared clock — not decodability under AVFoundation — is what these
 /// tests assert.
-final class VideoCompositionAudioClockTests: XCTestCase {
-    private var directory: URL!
-    override func setUpWithError() throws {
+nonisolated final class VideoCompositionAudioClockTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
     /// A system-audio take: one audio track, so the export passes it through.
     /// `RecordingMediaFixture.mixedMovie` records mic and system audio, and
     /// mixing two tracks re-encodes the result, which hides the bad clock.
-    private func systemAudioOnlyMovie(frameCount: Int = 60) async throws -> URL {
+    @MainActor private func systemAudioOnlyMovie(frameCount: Int = 60) async throws -> URL {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
         let queue = DispatchQueue(label: "macshot.tests.system-audio-source")
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
@@ -46,13 +46,13 @@ final class VideoCompositionAudioClockTests: XCTestCase {
         return url
     }
 
-    private func build(_ source: AVAsset) throws -> VideoCompositionBuilder.Result {
+    @MainActor private func build(_ source: AVAsset) throws -> VideoCompositionBuilder.Result {
         try VideoCompositionBuilder.build(asset: source,
             pieces: [.init(kind: .normal, srcStart: 0, srcEnd: source.duration.seconds,
                            compositionDuration: source.duration.seconds)], includeAudio: true)
     }
 
-    func testAudioCompositionTracksKeepTheirSampleClock() async throws {
+    @MainActor func testAudioCompositionTracksKeepTheirSampleClock() async throws {
         let source = AVURLAsset(url: try await systemAudioOnlyMovie())
         let sourceAudio = source.tracks(withMediaType: .audio)
         XCTAssertEqual(sourceAudio.count, 1)
@@ -67,7 +67,7 @@ final class VideoCompositionAudioClockTests: XCTestCase {
     }
 
     /// End to end through the writer the `.high` export preset uses.
-    func testExportedAudioTrackCarriesASampleRateClock() async throws {
+    @MainActor func testExportedAudioTrackCarriesASampleRateClock() async throws {
         let source = AVURLAsset(url: try await systemAudioOnlyMovie())
         let sourceAudio = try XCTUnwrap(source.tracks(withMediaType: .audio).first)
         let processed = try build(source)

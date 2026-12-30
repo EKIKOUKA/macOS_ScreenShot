@@ -3,9 +3,9 @@ import XCTest
 
 /// The capture sound must never block the main thread (#418): starting
 /// playback waits for the audio device, which took ~9 s on a slow device.
-final class CaptureSoundTests: XCTestCase {
+nonisolated final class CaptureSoundTests: MainActorTestCase, @unchecked Sendable {
 
-    func testCaptureVolumeDefaultsToFullAndClampsImportedSettings() {
+    @MainActor func testCaptureVolumeDefaultsToFullAndClampsImportedSettings() {
         withDefaults(["captureSoundVolume": nil]) {
             XCTAssertEqual(CaptureSound.volume, 1)
             CaptureSound.volume = 0.25
@@ -52,7 +52,7 @@ final class CaptureSoundTests: XCTestCase {
     }
 
     /// Warm-up only prepares; each play starts from the beginning, in order.
-    func testWarmUpPreparesAndPlaysRunInOrder() {
+    @MainActor func testWarmUpPreparesAndPlaysRunInOrder() {
         var calls: [Bool] = []
         let sound = CaptureSound(start: { prepareOnly in calls.append(prepareOnly) })
         sound.warmUp()
@@ -64,7 +64,7 @@ final class CaptureSoundTests: XCTestCase {
 
     /// The real player loads the system sound (or its fallback) and prepares
     /// without trouble; playing is left out so the test suite stays silent.
-    func testTheRealSoundLoadsAndPrepares() {
+    @MainActor func testTheRealSoundLoadsAndPrepares() {
         CaptureSound.shared.warmUp()
         CaptureSound.shared.drain()
     }

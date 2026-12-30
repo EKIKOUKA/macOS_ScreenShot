@@ -6,28 +6,28 @@ import XCTest
 /// body from it — two extra copies of a recording that is routinely larger than
 /// a gigabyte. These cover the streaming replacement: same bytes out, flat
 /// memory in.
-final class UploadPayloadTests: XCTestCase {
+nonisolated final class UploadPayloadTests: MainActorTestCase, @unchecked Sendable {
 
-    private var directory: URL!
+    @MainActor private var directory: URL!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("macshot-payload-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func makeFile(bytes: Int, seed: UInt8 = 7) throws -> (URL, Data) {
+    @MainActor private func makeFile(bytes: Int, seed: UInt8 = 7) throws -> (URL, Data) {
         let data = Data((0..<bytes).map { UInt8(($0 &* 31 &+ Int(seed)) % 251) })
         let url = directory.appendingPathComponent("payload-\(bytes).bin")
         try data.write(to: url)
         return (url, data)
     }
 
-    private func collect(_ payload: UploadPayload) throws -> Data {
+    @MainActor private func collect(_ payload: UploadPayload) throws -> Data {
         var collected = Data()
         try payload.forEachChunk { collected.append($0) }
         return collected
@@ -35,24 +35,24 @@ final class UploadPayloadTests: XCTestCase {
 
     // MARK: - Chunking
 
-    func testAFilePayloadStreamsExactlyItsBytes() throws {
+    @MainActor func testAFilePayloadStreamsExactlyItsBytes() throws {
         let (url, expected) = try makeFile(bytes: 3 * UploadPayload.chunkSize + 1234)
         XCTAssertEqual(try collect(.file(url)), expected, "streaming must not drop or duplicate a byte")
     }
 
-    func testADataPayloadStreamsExactlyItsBytes() throws {
+    @MainActor func testADataPayloadStreamsExactlyItsBytes() throws {
         let (_, expected) = try makeFile(bytes: UploadPayload.chunkSize * 2 + 5)
         XCTAssertEqual(try collect(.data(expected)), expected)
     }
 
-    func testAnEmptyPayloadProducesNothing() throws {
+    @MainActor func testAnEmptyPayloadProducesNothing() throws {
         let url = directory.appendingPathComponent("empty.bin")
         try Data().write(to: url)
         XCTAssertTrue(try collect(.file(url)).isEmpty)
         XCTAssertTrue(try collect(.data(Data())).isEmpty)
     }
 
-    func testChunksNeverExceedTheChunkSize() throws {
+    @MainActor func testChunksNeverExceedTheChunkSize() throws {
         let (url, _) = try makeFile(bytes: UploadPayload.chunkSize * 2 + 17)
         var sizes: [Int] = []
         try UploadPayload.file(url).forEachChunk { sizes.append($0.count) }
@@ -63,12 +63,12 @@ final class UploadPayloadTests: XCTestCase {
         }
     }
 
-    func testAMissingFileThrowsInsteadOfUploadingNothing() {
+    @MainActor func testAMissingFileThrowsInsteadOfUploadingNothing() {
         let missing = directory.appendingPathComponent("does-not-exist.bin")
         XCTAssertThrowsError(try collect(.file(missing)))
     }
 
-    func testByteCountMatchesTheContent() throws {
+    @MainActor func testByteCountMatchesTheContent() throws {
         let (url, data) = try makeFile(bytes: 4096)
         XCTAssertEqual(UploadPayload.file(url).byteCount, 4096)
         XCTAssertEqual(UploadPayload.data(data).byteCount, 4096)
@@ -76,7 +76,7 @@ final class UploadPayloadTests: XCTestCase {
 
     // MARK: - Hashing
 
-    func testStreamedHashMatchesHashingItAllAtOnce() throws {
+    @MainActor func testStreamedHashMatchesHashingItAllAtOnce() throws {
         // AWS rejects the request outright if the content hash is wrong, so the
         // incremental hash has to agree with the whole-file one exactly.
         for size in [0, 1, 1024, UploadPayload.chunkSize, UploadPayload.chunkSize * 2 + 99] {
@@ -87,7 +87,7 @@ final class UploadPayloadTests: XCTestCase {
         }
     }
 
-    func testHashOfAKnownValue() throws {
+    @MainActor func testHashOfAKnownValue() throws {
         // Sanity-check the hex formatting against a published vector.
         XCTAssertEqual(try UploadPayload.data(Data("abc".utf8)).sha256Hex(),
                        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
@@ -95,14 +95,14 @@ final class UploadPayloadTests: XCTestCase {
 
     // MARK: - Writing bodies
 
-    func testWritingAPayloadReproducesTheFileExactly() throws {
+    @MainActor func testWritingAPayloadReproducesTheFileExactly() throws {
         let (source, data) = try makeFile(bytes: UploadPayload.chunkSize + 77)
         let destination = directory.appendingPathComponent("copy.bin")
         try UploadPayload.file(source).write(to: destination)
         XCTAssertEqual(try Data(contentsOf: destination), data)
     }
 
-    func testTheMultipartBodyMatchesTheInMemoryFormat() throws {
+    @MainActor func testTheMultipartBodyMatchesTheInMemoryFormat() throws {
         // The bytes on the wire must be identical to what the old in-memory
         // construction produced, or Drive rejects the upload.
         let (fileURL, fileData) = try makeFile(bytes: UploadPayload.chunkSize + 512)
@@ -126,7 +126,7 @@ final class UploadPayloadTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), expected)
     }
 
-    func testAFailedBodyWriteLeavesNoPartialFile() throws {
+    @MainActor func testAFailedBodyWriteLeavesNoPartialFile() throws {
         let destination = directory.appendingPathComponent("aborted.tmp")
         struct Boom: Error {}
 
@@ -138,7 +138,7 @@ final class UploadPayloadTests: XCTestCase {
                        "a half-written body must not be left behind for the next upload to send")
     }
 
-    func testWritingOverAnExistingFileReplacesIt() throws {
+    @MainActor func testWritingOverAnExistingFileReplacesIt() throws {
         let destination = directory.appendingPathComponent("existing.tmp")
         try Data("old and much longer content".utf8).write(to: destination)
 
@@ -146,7 +146,7 @@ final class UploadPayloadTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), Data("new".utf8))
     }
 
-    func testALargePayloadIsWrittenInBoundedPieces() throws {
+    @MainActor func testALargePayloadIsWrittenInBoundedPieces() throws {
         // Resident memory is a poor probe (freed chunks stay in the malloc
         // zone), so assert the property that actually matters: no single
         // append carries the whole payload.
@@ -178,7 +178,7 @@ final class UploadPayloadTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? Int, size)
     }
 
-    func testAMultipartBodyForALargeFileHasTheRightLength() throws {
+    @MainActor func testAMultipartBodyForALargeFileHasTheRightLength() throws {
         let size = 8 * 1024 * 1024
         let (url, _) = try makeFile(bytes: size)
         let destination = directory.appendingPathComponent("sized-body.tmp")

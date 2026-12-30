@@ -1,9 +1,8 @@
 import AVFoundation
 import XCTest
 
-@MainActor
-final class VideoEffectSnapshotTests: XCTestCase {
-    func testInstructionDoesNotChangeWhenEditorSegmentsAreMutated() {
+nonisolated final class VideoEffectSnapshotTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testInstructionDoesNotChangeWhenEditorSegmentsAreMutated() {
         let zoom = VideoZoomSegment(startTime: 1, endTime: 5, zoomLevel: 3,
                                     center: CGPoint(x: 0.3, y: 0.7), fadeIn: 0.2, fadeOut: 0.4)
         let censor = VideoCensorSegment(startTime: 2, endTime: 4,
@@ -33,7 +32,7 @@ final class VideoEffectSnapshotTests: XCTestCase {
         XCTAssertEqual(c.opacity(at: 3), 1)
     }
 
-    func testNewCensorsCoverBothIntervalEdgesEvenWhenShort() {
+    @MainActor func testNewCensorsCoverBothIntervalEdgesEvenWhenShort() {
         for duration in [0.001, 0.3, 2, 28_800] {
             let censor = VideoCensorSegment(startTime: 2, endTime: 2 + duration, style: .solid)
             XCTAssertEqual(VideoCensorSegment.autoFade(for: duration), 0)
@@ -47,7 +46,7 @@ final class VideoEffectSnapshotTests: XCTestCase {
         }
     }
 
-    func testExplicitCensorFadesSurvivePersistenceAndMatchTheRenderer() throws {
+    @MainActor func testExplicitCensorFadesSurvivePersistenceAndMatchTheRenderer() throws {
         let original = VideoCensorSegment(startTime: 1, endTime: 5, fadeIn: 0.5, fadeOut: 1)
         let restored = try JSONDecoder().decode(VideoCensorSegment.self, from: JSONEncoder().encode(original))
         let snapshot = VideoCensorSnapshot(restored)
@@ -57,7 +56,7 @@ final class VideoEffectSnapshotTests: XCTestCase {
         }
     }
 
-    func testInvalidTimingDoesNotProduceNonfiniteOpacity() {
+    @MainActor func testInvalidTimingDoesNotProduceNonfiniteOpacity() {
         for time in [Double.nan, .infinity, -.infinity] {
             XCTAssertEqual(VideoEffectTiming.opacity(at: time, start: 0, end: 1, fadeIn: 0, fadeOut: 0), 0)
         }

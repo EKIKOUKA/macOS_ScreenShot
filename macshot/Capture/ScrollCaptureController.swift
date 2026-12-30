@@ -625,24 +625,29 @@ final class ScrollCaptureController {
         Task { @MainActor [weak self] in await self?.grabAndProcess() }
         guard isActive else { return }
         burstTimer = Timer.scheduledTimer(withTimeInterval: manualCaptureInterval, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.isActive else { timer.invalidate(); return }
-                if ProcessInfo.processInfo.systemUptime - self.lastScrollEventTime > self.burstTail {
-                    timer.invalidate()
-                    self.burstTimer = nil
-                    // After scrolling stops, a final settled capture.
-                    self.settlementTimer = Timer.scheduledTimer(withTimeInterval: self.settlementInterval,
-                                                                repeats: false) { [weak self] _ in
-                        MainActor.assumeIsolated {
-                            guard let self else { return }
-                            self.pendingCaptureTask = Task { @MainActor in await self.settledCapture() }
-                        }
-                    }
-                    return
-                }
-                Task { @MainActor [weak self] in await self?.grabAndProcess() }
+            let shouldContinue = MainActor.assumeIsolated {
+                self?.handleManualCaptureTick() ?? false
             }
+            if !shouldContinue { timer.invalidate() }
         }
+    }
+
+    private func handleManualCaptureTick() -> Bool {
+        guard isActive else { return false }
+        if ProcessInfo.processInfo.systemUptime - lastScrollEventTime > burstTail {
+            burstTimer = nil
+            // After scrolling stops, take a final settled capture.
+            settlementTimer = Timer.scheduledTimer(withTimeInterval: settlementInterval,
+                                                   repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.pendingCaptureTask = Task { @MainActor in await self.settledCapture() }
+                }
+            }
+            return false
+        }
+        Task { @MainActor [weak self] in await self?.grabAndProcess() }
+        return true
     }
 
     /// Immediate frame grab + process during active scrolling.

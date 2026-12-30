@@ -1,13 +1,12 @@
 import Cocoa
 import XCTest
 
-@MainActor
-final class ScrollSettlementTests: XCTestCase {
-    private func controller() throws -> ScrollCaptureController {
+nonisolated final class ScrollSettlementTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func controller() throws -> ScrollCaptureController {
         ScrollCaptureController(captureRect: .zero, screen: try XCTUnwrap(NSScreen.main))
     }
 
-    func testAnimationReturnsLastFrameInsteadOfDiscardingMovement() async throws {
+    @MainActor func testAnimationReturnsLastFrameInsteadOfDiscardingMovement() async throws {
         let controller = try controller()
         let frames = try [0, 1].map { value in
             try XCTUnwrap(ImageProbe.makeImage(width: 64, height: 64) { ctx in
@@ -24,7 +23,7 @@ final class ScrollSettlementTests: XCTestCase {
         XCTAssertTrue(last === frames[polls % 2])
     }
 
-    func testStillFrameSettlesEarlyAndCancelledPollDoesNotReturnStaleImage() async throws {
+    @MainActor func testStillFrameSettlesEarlyAndCancelledPollDoesNotReturnStaleImage() async throws {
         let controller = try controller()
         let frame = try XCTUnwrap(ImageProbe.quadrantImage().cgImage(forProposedRect: nil, context: nil, hints: nil))
         var polls = 0

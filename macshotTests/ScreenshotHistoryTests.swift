@@ -4,29 +4,28 @@ import XCTest
 /// History is the only place a capture survives after the overlay closes, and
 /// "Edit" reopens it from these files. Each test gets its own directory, so
 /// nothing here touches the user's real captures.
-@MainActor
-final class ScreenshotHistoryTests: XCTestCase {
+nonisolated final class ScreenshotHistoryTests: MainActorTestCase, @unchecked Sendable {
 
-    private var directory: URL!
+    @MainActor private var directory: URL!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("macshot-history-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func makeHistory() -> ScreenshotHistory {
+    @MainActor private func makeHistory() -> ScreenshotHistory {
         ScreenshotHistory(directory: directory)
     }
 
     /// `add` finishes its file writes on a background queue, in a fixed order:
     /// composited image, thumbnail, preview, raw image, annotations, edit
     /// state. Waiting on the last file each capture expects avoids racing it.
-    private func waitForWrites(_ history: ScreenshotHistory, entryCount: Int,
+    @MainActor private func waitForWrites(_ history: ScreenshotHistory, entryCount: Int,
                                expecting suffixes: [String] = [".png", "_thumb.png", "_preview.png"],
                                file: StaticString = #filePath, line: UInt = #line) {
         // `add` writes on a utility queue, which can be starved for several
@@ -49,7 +48,7 @@ final class ScreenshotHistoryTests: XCTestCase {
                 file: file, line: line)
     }
 
-    private func annotations() -> [Annotation] {
+    @MainActor private func annotations() -> [Annotation] {
         let rect = Annotation(tool: .rectangle, startPoint: NSPoint(x: 5, y: 5),
                               endPoint: NSPoint(x: 60, y: 40), color: .systemRed, strokeWidth: 4)
         rect.rectCornerRadius = 8
@@ -61,7 +60,7 @@ final class ScreenshotHistoryTests: XCTestCase {
 
     // MARK: - Round trip
 
-    func testACaptureComesBackAfterARestart() throws {
+    @MainActor func testACaptureComesBackAfterARestart() throws {
         let image = ImageProbe.quadrantImage(width: 120, height: 90)
         let history = makeHistory()
         withDefaults(["historySize": 10, "historyUnlimited": false]) {
@@ -84,7 +83,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertEqual(restored[1].arrowStyle, .double)
     }
 
-    func testEditStateSurvivesTheRoundTrip() throws {
+    @MainActor func testEditStateSurvivesTheRoundTrip() throws {
         var state = CaptureEditState()
         state.beautifyEnabled = true
         state.beautifyStyleIndex = 5
@@ -103,7 +102,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertEqual(restored, state)
     }
 
-    func testAnnotationsWrittenByAnOlderBuildStillLoad() throws {
+    @MainActor func testAnnotationsWrittenByAnOlderBuildStillLoad() throws {
         // Same shape the app writes, but with only the fields the first version
         // had — what an entry saved before later fields existed looks like.
         let image = ImageProbe.quadrantImage(width: 60, height: 40)
@@ -127,7 +126,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertEqual(restored[0].tool, .rectangle)
     }
 
-    func testACorruptAnnotationFileLosesOnlyTheAnnotations() throws {
+    @MainActor func testACorruptAnnotationFileLosesOnlyTheAnnotations() throws {
         let image = ImageProbe.quadrantImage(width: 60, height: 40)
         let history = makeHistory()
         withDefaults(["historySize": 10, "historyUnlimited": false]) {
@@ -144,7 +143,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertNotNil(reloaded.loadImage(for: reloadedEntry), "the capture itself must still open")
     }
 
-    func testACorruptIndexDoesNotTakeTheCapturesWithIt() throws {
+    @MainActor func testACorruptIndexDoesNotTakeTheCapturesWithIt() throws {
         let history = makeHistory()
         withDefaults(["historySize": 10, "historyUnlimited": false]) {
             history.add(image: ImageProbe.quadrantImage(width: 40, height: 40), rawImage: nil, annotations: nil)
@@ -166,7 +165,7 @@ final class ScreenshotHistoryTests: XCTestCase {
 
     // MARK: - Pruning
 
-    func testEditableReopenRequiresReadablePresentSidecars() async throws {
+    @MainActor func testEditableReopenRequiresReadablePresentSidecars() async throws {
         let image = ImageProbe.quadrantImage(width: 80, height: 60)
         var state = CaptureEditState()
         state.effectsBrightness = 0.2
@@ -191,7 +190,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertNotNil(history.loadImage(for: entry))
     }
 
-    func testEditableReopenSupportsEffectsOnlyAndLegacyAnnotationsOnly() async throws {
+    @MainActor func testEditableReopenSupportsEffectsOnlyAndLegacyAnnotationsOnly() async throws {
         let image = ImageProbe.quadrantImage(width: 80, height: 60)
         var state = CaptureEditState()
         state.effectsBrightness = 0.2
@@ -215,7 +214,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         }
     }
 
-    func testTheOldestCaptureIsDroppedWhenTheLimitIsReached() {
+    @MainActor func testTheOldestCaptureIsDroppedWhenTheLimitIsReached() {
         let history = makeHistory()
         withDefaults(["historySize": 3, "historyUnlimited": false]) {
             for index in 0..<5 {
@@ -226,7 +225,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         }
     }
 
-    func testNewestCapturesComeFirst() {
+    @MainActor func testNewestCapturesComeFirst() {
         let history = makeHistory()
         withDefaults(["historySize": 5, "historyUnlimited": false]) {
             history.add(image: ImageProbe.solidImage(width: 10, height: 10), rawImage: nil, annotations: nil)
@@ -237,7 +236,7 @@ final class ScreenshotHistoryTests: XCTestCase {
                        "the 20pt capture should be first")
     }
 
-    func testAZeroSizedHistoryStoresNothing() {
+    @MainActor func testAZeroSizedHistoryStoresNothing() {
         let history = makeHistory()
         withDefaults(["historySize": 0, "historyUnlimited": false]) {
             history.add(image: ImageProbe.solidImage(), rawImage: nil, annotations: nil)
@@ -245,7 +244,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         }
     }
 
-    func testClearRemovesEveryEntryAndItsFiles() {
+    @MainActor func testClearRemovesEveryEntryAndItsFiles() {
         let history = makeHistory()
         withDefaults(["historySize": 5, "historyUnlimited": false]) {
             for _ in 0..<3 {
@@ -262,7 +261,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertTrue(reloaded.entries.isEmpty, "cleared captures must not come back on relaunch")
     }
 
-    func testRemovingOneEntryLeavesTheRest() throws {
+    @MainActor func testRemovingOneEntryLeavesTheRest() throws {
         let history = makeHistory()
         withDefaults(["historySize": 5, "historyUnlimited": false]) {
             for _ in 0..<3 {
@@ -281,7 +280,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         XCTAssertEqual(reloaded.entries.count, 2)
     }
 
-    func testAnEntryWhoseImageWasDeletedIsSkippedOnLoad() throws {
+    @MainActor func testAnEntryWhoseImageWasDeletedIsSkippedOnLoad() throws {
         let history = makeHistory()
         withDefaults(["historySize": 5, "historyUnlimited": false]) {
             history.add(image: ImageProbe.solidImage(), rawImage: nil, annotations: nil)
@@ -297,7 +296,7 @@ final class ScreenshotHistoryTests: XCTestCase {
 
     // MARK: - Entry metadata
 
-    func testTimeAgoReadsNaturallyAtEachStep() {
+    @MainActor func testTimeAgoReadsNaturallyAtEachStep() {
         let now = Date()
         let cases: [(TimeInterval, String)] = [
             (-2, "just now"),
@@ -314,7 +313,7 @@ final class ScreenshotHistoryTests: XCTestCase {
         }
     }
 
-    func testAnEditedCaptureSortsByWhenItWasEdited() {
+    @MainActor func testAnEditedCaptureSortsByWhenItWasEdited() {
         let created = Date(timeIntervalSince1970: 1_000)
         let edited = Date(timeIntervalSince1970: 2_000)
         let entry = HistoryEntry(id: "x", fileExtension: "png", timestamp: created, lastEditedAt: edited,

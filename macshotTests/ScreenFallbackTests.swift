@@ -4,10 +4,9 @@ import XCTest
 /// `NSScreen.screens` is empty while every display is asleep, during a display
 /// reconfiguration, and on a headless Mac. Indexing it traps — for a menu-bar
 /// app that runs for days, that reads as "it just quit on its own" (#387).
-@MainActor
-final class ScreenFallbackTests: XCTestCase {
+nonisolated final class ScreenFallbackTests: MainActorTestCase, @unchecked Sendable {
 
-    func testPreferredScreenMatchesWhatAppKitReports() {
+    @MainActor func testPreferredScreenMatchesWhatAppKitReports() {
         if NSScreen.screens.isEmpty {
             XCTAssertNil(NSScreen.preferred)
         } else {
@@ -15,24 +14,24 @@ final class ScreenFallbackTests: XCTestCase {
         }
     }
 
-    func testPreferredScreenPrefersTheMainOne() throws {
+    @MainActor func testPreferredScreenPrefersTheMainOne() throws {
         try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
         XCTAssertEqual(NSScreen.preferred, NSScreen.main)
     }
 
-    func testTheFallbackFrameIsAlwaysUsable() {
+    @MainActor func testTheFallbackFrameIsAlwaysUsable() {
         let frame = NSScreen.preferredVisibleFrame
         XCTAssertGreaterThan(frame.width, 0, "UI positioned against this frame must not collapse")
         XCTAssertGreaterThan(frame.height, 0)
         XCTAssertTrue(frame.origin.x.isFinite && frame.origin.y.isFinite)
     }
 
-    func testTheFallbackFrameMatchesTheRealScreenWhenThereIsOne() throws {
+    @MainActor func testTheFallbackFrameMatchesTheRealScreenWhenThereIsOne() throws {
         let screen = try XCTUnwrap(NSScreen.preferred)
         XCTAssertEqual(NSScreen.preferredVisibleFrame, screen.visibleFrame)
     }
 
-    func testNoAppCodeIndexesTheScreenArrayDirectly() throws {
+    @MainActor func testNoAppCodeIndexesTheScreenArrayDirectly() throws {
         // The whole point of the helper: a regression here is invisible until a
         // user's displays sleep at the wrong moment.
         let sourceRoot = URL(fileURLWithPath: #filePath)

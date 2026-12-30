@@ -1,19 +1,19 @@
 import Foundation
 import XCTest
 
-final class AtomicMediaSaveTests: XCTestCase {
-    private var directory: URL!
+nonisolated final class AtomicMediaSaveTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         try FileManager.default.removeItem(at: directory)
     }
 
-    func testCopyPreservesOriginalAndPublishesOnlyAfterCompletion() throws {
+    @MainActor func testCopyPreservesOriginalAndPublishesOnlyAfterCompletion() throws {
         let source = directory.appendingPathComponent("source.mp4")
         let destination = directory.appendingPathComponent("saved.mp4")
         let media = Data((0..<(1024 * 1024)).map { UInt8(truncatingIfNeeded: $0) })
@@ -31,7 +31,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), media)
     }
 
-    func testFallbackCopyUsesCompleteChunksAndPreservesBytes() throws {
+    @MainActor func testFallbackCopyUsesCompleteChunksAndPreservesBytes() throws {
         let source = directory.appendingPathComponent("large.mp4")
         let destination = directory.appendingPathComponent("copy.mp4")
         let data = Data(repeating: 0x5a, count: 3 * 1024 * 1024 + 123)
@@ -43,7 +43,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), data)
     }
 
-    func testCancellationInterruptsFallbackCopyBeforePublishing() throws {
+    @MainActor func testCancellationInterruptsFallbackCopyBeforePublishing() throws {
         let source = directory.appendingPathComponent("large.mp4")
         let destination = directory.appendingPathComponent("copy.mp4")
         let data = Data(repeating: 0x5a, count: 4 * 1024 * 1024)
@@ -60,7 +60,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), data)
     }
 
-    func testCancelledPublicationKeepsThePreviousDestination() throws {
+    @MainActor func testCancelledPublicationKeepsThePreviousDestination() throws {
         let destination = directory.appendingPathComponent("copy.mp4")
         let previous = Data("previous take".utf8)
         try previous.write(to: destination)
@@ -74,7 +74,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), previous)
     }
 
-    func testMissingAndEmptyExportsNeverReplaceDestination() throws {
+    @MainActor func testMissingAndEmptyExportsNeverReplaceDestination() throws {
         let destination = directory.appendingPathComponent("saved.mp4")
         let previous = Data("only good take".utf8)
         try previous.write(to: destination)
@@ -85,7 +85,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), previous)
     }
 
-    func testCopyFailureAndAbandonedPartialOutputLeaveDestinationIntact() throws {
+    @MainActor func testCopyFailureAndAbandonedPartialOutputLeaveDestinationIntact() throws {
         let destination = directory.appendingPathComponent("saved.mp4")
         let previous = Data("only good take".utf8)
         try previous.write(to: destination)
@@ -96,7 +96,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), previous)
     }
 
-    func testFailedRenameLeavesBothDestinationAndStagedMediaAvailable() throws {
+    @MainActor func testFailedRenameLeavesBothDestinationAndStagedMediaAvailable() throws {
         let destination = directory.appendingPathComponent("folder.mp4")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         let original = destination.appendingPathComponent("do not remove.txt")
@@ -109,7 +109,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: original), Data("original".utf8))
     }
 
-    func testSeparateJobsHaveIndependentStagingEvenWithSameDestination() throws {
+    @MainActor func testSeparateJobsHaveIndependentStagingEvenWithSameDestination() throws {
         let destination = directory.appendingPathComponent("saved.mp4")
         let first = try AtomicMediaSave(destinationURL: destination)
         let second = try AtomicMediaSave(destinationURL: destination)
@@ -122,7 +122,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), Data("second".utf8))
     }
 
-    func testExclusivePublicationProtectsAFileCreatedAfterDestinationWasChosen() throws {
+    @MainActor func testExclusivePublicationProtectsAFileCreatedAfterDestinationWasChosen() throws {
         let destination = directory.appendingPathComponent("saved.mp4")
         let save = try AtomicMediaSave(destinationURL: destination)
         try Data("new take".utf8).write(to: save.stagingURL)
@@ -131,7 +131,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), Data("another app's file".utf8))
     }
 
-    func testTemporaryInputSurvivesEditorCloseUntilItsLastReaderFinishes() throws {
+    @MainActor func testTemporaryInputSurvivesEditorCloseUntilItsLastReaderFinishes() throws {
         let source = directory.appendingPathComponent("temporary.mp4")
         try Data("input".utf8).write(to: source)
         let cleanup = DispatchQueue(label: "macshot.tests.temporary-cleanup")
@@ -146,7 +146,7 @@ final class AtomicMediaSaveTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
     }
 
-    func testSavingBackToTemporaryInputTransfersOwnershipOnlyForThatPath() throws {
+    @MainActor func testSavingBackToTemporaryInputTransfersOwnershipOnlyForThatPath() throws {
         for saveToSource in [false, true] {
             let source = directory.appendingPathComponent(UUID().uuidString + ".mp4")
             let destination = saveToSource ? source : directory.appendingPathComponent("saved.mp4")

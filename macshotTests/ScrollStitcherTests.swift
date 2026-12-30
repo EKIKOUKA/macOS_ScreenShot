@@ -5,13 +5,12 @@ import XCTest
 /// scroll positions go through `ScrollStitcher`, and the result is compared
 /// pixel for pixel with the page rendered in one piece. Elements that don't
 /// scroll must appear exactly once.
-@MainActor
-final class ScrollStitcherTests: XCTestCase {
+nonisolated final class ScrollStitcherTests: MainActorTestCase, @unchecked Sendable {
 
-    private let width = 360, height = 300
+    @MainActor private let width = 360, height = 300
 
     /// Page rows drawn into a context whose top-left is page row `scroll`.
-    private func drawPage(_ context: CGContext, scroll: Int, height: Int, columns: Range<Int>? = nil) {
+    @MainActor private func drawPage(_ context: CGContext, scroll: Int, height: Int, columns: Range<Int>? = nil) {
         let area = columns ?? 0..<width
         let rowHeight = 22
         for row in max(0, scroll / rowHeight - 1)...((scroll + height) / rowHeight + 1) {
@@ -28,7 +27,7 @@ final class ScrollStitcherTests: XCTestCase {
         }
     }
 
-    private func image(height: Int, _ draw: (CGContext) -> Void) -> CGImage {
+    @MainActor private func image(height: Int, _ draw: (CGContext) -> Void) -> CGImage {
         let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
@@ -41,7 +40,7 @@ final class ScrollStitcherTests: XCTestCase {
         return context.makeImage()!
     }
 
-    private func stitch(_ positions: [Int], handlesPinnedContent: Bool = true,
+    @MainActor private func stitch(_ positions: [Int], handlesPinnedContent: Bool = true,
                         frame: @escaping (CGContext, Int) -> Void) -> CGImage {
         let stitcher = ScrollStitcher(firstFrame: image(height: height) { frame($0, positions[0]) },
                                       handlesPinnedContent: handlesPinnedContent)
@@ -52,7 +51,7 @@ final class ScrollStitcherTests: XCTestCase {
     }
 
     /// Bytes of rows `rows` and columns `columns`, for exact comparison.
-    private func pixels(_ image: CGImage, rows: Range<Int>, columns: Range<Int>? = nil) -> [UInt8] {
+    @MainActor private func pixels(_ image: CGImage, rows: Range<Int>, columns: Range<Int>? = nil) -> [UInt8] {
         let frame = ScrollFrameAnalyzer.frame(for: image)!
         let span = columns ?? 0..<image.width
         var out: [UInt8] = []
@@ -62,7 +61,7 @@ final class ScrollStitcherTests: XCTestCase {
 
 
     /// Exact comparison that reports where images differ instead of dumping pixels.
-    private func assertSameRows(_ a: CGImage, _ b: CGImage, rows: Range<Int>, columns: Range<Int>? = nil,
+    @MainActor private func assertSameRows(_ a: CGImage, _ b: CGImage, rows: Range<Int>, columns: Range<Int>? = nil,
                                 file: StaticString = #filePath, line: UInt = #line) {
         var differing: [Int] = []
         for row in rows where pixels(a, rows: row..<(row + 1), columns: columns) != pixels(b, rows: row..<(row + 1), columns: columns) {
@@ -72,9 +71,9 @@ final class ScrollStitcherTests: XCTestCase {
                       file: file, line: line)
     }
 
-    private let positions = [0, 37, 90, 151, 230, 300, 372]
+    @MainActor private let positions = [0, 37, 90, 151, 230, 300, 372]
 
-    func testPlainPageStitchesPixelExact() {
+    @MainActor func testPlainPageStitchesPixelExact() {
         let stitched = stitch(positions) { self.drawPage($0, scroll: $1, height: self.height) }
         let total = height + positions.last!
         XCTAssertEqual(stitched.height, total)
@@ -83,7 +82,7 @@ final class ScrollStitcherTests: XCTestCase {
     }
 
     /// Scrolling back up and down again must not add those rows twice.
-    func testScrollingBackUpAddsNothingTwice() {
+    @MainActor func testScrollingBackUpAddsNothingTwice() {
         let path = [0, 80, 160, 100, 40, 120, 200, 280]
         let stitched = stitch(path) { self.drawPage($0, scroll: $1, height: self.height) }
         let total = height + 280
@@ -93,7 +92,7 @@ final class ScrollStitcherTests: XCTestCase {
     }
 
     /// A translucent navbar stays at the top once; everything below it is the page.
-    func testTranslucentNavbarAppearsOnce() {
+    @MainActor func testTranslucentNavbarAppearsOnce() {
         let navbar = 40
         let stitched = stitch(positions) { context, scroll in
             self.drawPage(context, scroll: scroll, height: self.height)
@@ -108,7 +107,7 @@ final class ScrollStitcherTests: XCTestCase {
 
     /// x.com: only the feed scrolls. Sidebars show once (first frame); below,
     /// their columns are plain background instead of repeated sidebar slices.
-    func testFixedSidebarsAppearOnceAndTheFeedIsExact() {
+    @MainActor func testFixedSidebarsAppearOnceAndTheFeedIsExact() {
         let feed = 90..<270
         let stitched = stitch(positions) { context, scroll in
             self.drawPage(context, scroll: scroll, height: self.height, columns: feed)
@@ -127,7 +126,7 @@ final class ScrollStitcherTests: XCTestCase {
     /// Wikipedia: a short sticky table of contents moves its highlight to the
     /// section scrolling in. Neither that pair nor a highlight region may put
     /// slices of it into the content, and the first frame shows it as seen.
-    func testStickyContentsWithAMovingHighlightAppearsOnce() {
+    @MainActor func testStickyContentsWithAMovingHighlightAppearsOnce() {
         // It follows the page until the header above it has scrolled away.
         let feed = 100..<340, toc = 0..<90, tocRows = 130, header = 50
         let path = [0, 30, 64, 101, 140, 182, 226, 262, 300, 341, 380, 420]
@@ -158,7 +157,7 @@ final class ScrollStitcherTests: XCTestCase {
     }
 
     /// Vercel: a cookie box floating at the bottom appears once, at the end.
-    func testFloatingBottomBoxAppearsOnceAtTheEnd() {
+    @MainActor func testFloatingBottomBoxAppearsOnceAtTheEnd() {
         func box(_ context: CGContext) {
             context.setFillColor(CGColor(gray: 0.15, alpha: 1))
             context.fill(CGRect(x: 10, y: height - 70, width: 170, height: 56))
@@ -182,7 +181,7 @@ final class ScrollStitcherTests: XCTestCase {
 
     /// A playing video must appear as one moment, not as strips from
     /// different moments stacked into a staircase.
-    func testPlayingVideoIsPastedFromOneFrame() {
+    @MainActor func testPlayingVideoIsPastedFromOneFrame() {
         let videoTop = 330, videoColumns = 60..<300
         func video(_ context: CGContext, top: Int, moment: Int) {
             var seed = UInt64(moment) &* 2862933555777941757 &+ 3037000493
@@ -219,7 +218,7 @@ final class ScrollStitcherTests: XCTestCase {
     /// Figma: the cookie box slides up into view after the capture started.
     /// Strips taken while it moved must not keep slices of it; it appears
     /// once, at the end.
-    func testABoxThatSlidesInAfterTheStartAppearsOnlyAtTheEnd() {
+    @MainActor func testABoxThatSlidesInAfterTheStartAppearsOnlyAtTheEnd() {
         func box(_ context: CGContext, rise: Int) {
             let top = height - rise
             context.setFillColor(CGColor(gray: 0.12, alpha: 1))
@@ -256,7 +255,7 @@ final class ScrollStitcherTests: XCTestCase {
     /// with the strips and is in the first frame; each spot is covered with
     /// the same content from a later frame that shows it uncovered. Only the
     /// last strips, which no later frame shows clear of it, may keep it.
-    func testThePointerInTheAppendedRowsIsReplacedFromALaterFrame() {
+    @MainActor func testThePointerInTheAppendedRowsIsReplacedFromALaterFrame() {
         let panel = 70
         let pointer = CGRect(x: 230, y: height - panel - 30, width: 20, height: 26)
         func box(_ context: CGContext) {
@@ -297,7 +296,7 @@ final class ScrollStitcherTests: XCTestCase {
     /// A pointer resting over a fixed sidebar, outside the scrolling band,
     /// is no spot to patch from the content (and must not trip over the
     /// empty column range).
-    func testAPointerOverAFixedSidebarIsLeftAlone() {
+    @MainActor func testAPointerOverAFixedSidebarIsLeftAlone() {
         let feed = 90..<270
         let pointer = CGRect(x: 30, y: height - 40, width: 20, height: 26)
         let stitcher = ScrollStitcher(firstFrame: image(height: height) { context in
@@ -323,7 +322,7 @@ final class ScrollStitcherTests: XCTestCase {
     /// little of each frame is left between the navbar and the banner. The
     /// rows that follow the scroll can then begin below where the usable
     /// part of the frame ends; that must give an empty range, not a crash.
-    func testATallPanelUnderANavbarLeavingFewRowsDoesNotCrash() {
+    @MainActor func testATallPanelUnderANavbarLeavingFewRowsDoesNotCrash() {
         let navbar = 40, panel = 196
         func chrome(_ context: CGContext) {
             context.setFillColor(CGColor(red: 0.08, green: 0.08, blue: 0.16, alpha: 0.6))
@@ -352,14 +351,14 @@ final class ScrollStitcherTests: XCTestCase {
     /// Under a tall held-back panel the rows that follow the scroll can
     /// begin below the end of the usable frame (nature.com: a crash while
     /// patching the pointer). Derived ranges collapse instead of trapping.
-    func testDerivedRowRangesCollapseInsteadOfTrapping() {
+    @MainActor func testDerivedRowRangesCollapseInsteadOfTrapping() {
         XCTAssertEqual(ScrollStitcher.clampedRange(640, 460), 640..<640)
         XCTAssertEqual(ScrollStitcher.clampedRange(10, 40), 10..<40)
         XCTAssertEqual(ScrollStitcher.clampedRows(640, 460), 640...640)
         XCTAssertEqual(ScrollStitcher.clampedRows(10, 40), 10...40)
     }
 
-    func testTheMousePointerIsNotPastedDownTheImage() {
+    @MainActor func testTheMousePointerIsNotPastedDownTheImage() {
         let pointer = CGRect(x: 170, y: 140, width: 20, height: 26)
         func arrow(_ context: CGContext) {
             context.setFillColor(CGColor(gray: 0, alpha: 1))
@@ -382,7 +381,7 @@ final class ScrollStitcherTests: XCTestCase {
         assertSameRows(stitched, expected, rows: 0..<total)
     }
 
-    func testWithPinnedHandlingOffFramesAreStitchedAsCaptured() {
+    @MainActor func testWithPinnedHandlingOffFramesAreStitchedAsCaptured() {
         let stitched = stitch([0, 120], handlesPinnedContent: false) { context, scroll in
             self.drawPage(context, scroll: scroll, height: self.height)
             context.setFillColor(CGColor(gray: 0.15, alpha: 1))

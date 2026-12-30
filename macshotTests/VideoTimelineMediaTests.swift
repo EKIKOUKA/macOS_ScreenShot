@@ -1,15 +1,15 @@
 import AVFoundation
 import XCTest
 
-final class VideoTimelineMediaTests: XCTestCase {
-    private var directory: URL!
-    override func setUpWithError() throws {
+nonisolated final class VideoTimelineMediaTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func indexedPixels(_ index: Int) throws -> CVPixelBuffer {
+    @MainActor private func indexedPixels(_ index: Int) throws -> CVPixelBuffer {
         let pixels = try RecordingMediaFixture.pixels()
         CVPixelBufferLockBaseAddress(pixels, [])
         defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
@@ -26,7 +26,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         return pixels
     }
 
-    private func frameIDs(_ asset: AVAsset) throws -> [(Double, Int)] {
+    @MainActor private func frameIDs(_ asset: AVAsset) throws -> [(Double, Int)] {
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(asset.tracks(withMediaType: .video).first),
             outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
@@ -48,7 +48,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         return result
     }
 
-    private func pcm(_ asset: AVAsset) throws -> [Float] {
+    @MainActor private func pcm(_ asset: AVAsset) throws -> [Float] {
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(asset.tracks(withMediaType: .audio).first),
             outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000,
@@ -70,7 +70,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         return values
     }
 
-    private func exportPlain(_ built: VideoCompositionBuilder.Result, usingEffects: Bool = false) async throws -> AVAsset {
+    @MainActor private func exportPlain(_ built: VideoCompositionBuilder.Result, usingEffects: Bool = false) async throws -> AVAsset {
         let size = CGSize(width: 64, height: 64)
         let composition: AVMutableVideoComposition
         if usingEffects {
@@ -94,7 +94,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         return AVAsset(url: destination)
     }
 
-    func testCutsSpeedAndFreezeExportTheExpectedFrameIDsAndSilence() async throws {
+    @MainActor func testCutsSpeedAndFreezeExportTheExpectedFrameIDsAndSilence() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory, pixelsForFrame: indexedPixels)
         let asset = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 2,
@@ -165,18 +165,18 @@ final class VideoTimelineMediaTests: XCTestCase {
     }
 
     /// RMS of each 100 ms of 48 kHz mono samples.
-    private static func rmsProfile(_ samples: [Float]) -> [Double] {
+    @MainActor private static func rmsProfile(_ samples: [Float]) -> [Double] {
         stride(from: 0, to: samples.count, by: 4_800).map { start in
             let window = samples[start..<min(samples.count, start + 4_800)]
             return sqrt(window.reduce(0.0) { $0 + Double($1 * $1) } / Double(window.count))
         }
     }
 
-    private static func describe(_ profile: [Double]) -> String {
+    @MainActor private static func describe(_ profile: [Double]) -> String {
         profile.map { String(format: "%.2f", $0) }.joined(separator: " ")
     }
 
-    func testInvalidTimelineFailsInsteadOfPublishingAPartialComposition() async throws {
+    @MainActor func testInvalidTimelineFailsInsteadOfPublishingAPartialComposition() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let asset = AVAsset(url: source)
         for pieces: [VideoSpeeds.Piece] in [[],
@@ -188,7 +188,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         }
     }
 
-    func testCutsAndSpeedKeepFractionalSourceEndAndSkipRemovedFrames() async throws {
+    @MainActor func testCutsAndSpeedKeepFractionalSourceEndAndSkipRemovedFrames() async throws {
         // An endpoint of 32/30 rounds OUTWARD on the old 1 GHz edit clock.
         // Unlike whole-second fixtures, even a single cut used to fail the
         // final source-range containment check and leave preview uncut.
@@ -218,7 +218,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         }
     }
 
-    func testFreezeAtAnExactRationalFrameBoundaryHoldsThatFrame() async throws {
+    @MainActor func testFreezeAtAnExactRationalFrameBoundaryHoldsThatFrame() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory, pixelsForFrame: indexedPixels)
         let pieces = VideoSpeeds.pieces(keptRanges: [(0, 2)], speeds: [],
             freezes: [VideoFreezeSegment(atTime: 1.0 / 3, holdDuration: 0.2)])
@@ -231,7 +231,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         XCTAssertEqual(output.duration.seconds, 2.2, accuracy: 0.000001)
     }
 
-    func testFractionalFrameRateAndExactSourceEndSurviveReencoding() async throws {
+    @MainActor func testFractionalFrameRateAndExactSourceEndSurviveReencoding() async throws {
         // Write genuine 30000/1001 timestamps. A passthrough export of a
         // scaleTimeRange composition may preserve a 30 fps media timebase
         // plus an edit mapping, which is not the fixture this test needs.
@@ -291,7 +291,7 @@ final class VideoTimelineMediaTests: XCTestCase {
         }
     }
 
-    func testEightHourSparseVideoCanBeReencodedWithoutSampleDurationOverflow() async throws {
+    @MainActor func testEightHourSparseVideoCanBeReencodedWithoutSampleDurationOverflow() async throws {
         // Three frames spanning eight hours, not an eight-hour endurance run.
         let source = directory.appendingPathComponent("long-static.mp4")
         let queue = DispatchQueue(label: "macshot.tests.long-export")

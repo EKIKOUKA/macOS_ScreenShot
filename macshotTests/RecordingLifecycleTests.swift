@@ -1,7 +1,7 @@
 import XCTest
 
-final class RecordingLifecycleTests: XCTestCase {
-    func testStopDuringPreparationCannotBeOverriddenByLateStartup() throws {
+nonisolated final class RecordingLifecycleTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testStopDuringPreparationCannotBeOverriddenByLateStartup() throws {
         var lifecycle = RecordingLifecycle()
         let id = try XCTUnwrap(lifecycle.begin())
         XCTAssertEqual(lifecycle.state, .preparing)
@@ -13,7 +13,7 @@ final class RecordingLifecycleTests: XCTestCase {
         XCTAssertFalse(lifecycle.didStart(id))
     }
 
-    func testCompletionAndStopEachHaveOneOwner() throws {
+    @MainActor func testCompletionAndStopEachHaveOneOwner() throws {
         var lifecycle = RecordingLifecycle()
         let id = try XCTUnwrap(lifecycle.begin())
         XCTAssertTrue(lifecycle.didStart(id))
@@ -25,7 +25,7 @@ final class RecordingLifecycleTests: XCTestCase {
         XCTAssertNil(lifecycle.requestStop())
     }
 
-    func testPreviousSessionCallbacksCannotChangeANewRecording() throws {
+    @MainActor func testPreviousSessionCallbacksCannotChangeANewRecording() throws {
         var lifecycle = RecordingLifecycle()
         let old = try XCTUnwrap(lifecycle.begin())
         _ = lifecycle.requestStop()
@@ -40,7 +40,7 @@ final class RecordingLifecycleTests: XCTestCase {
         XCTAssertEqual(lifecycle.state, .recording)
     }
 
-    func testPauseCannotRunBeforeCaptureStartsOrDuringStop() throws {
+    @MainActor func testPauseCannotRunBeforeCaptureStartsOrDuringStop() throws {
         var lifecycle = RecordingLifecycle()
         XCTAssertFalse(lifecycle.pause())
         let id = try XCTUnwrap(lifecycle.begin())
@@ -56,7 +56,7 @@ final class RecordingLifecycleTests: XCTestCase {
         XCTAssertFalse(lifecycle.resume())
     }
 
-    func testRepeatedSessionsDoNotReuseCompletionState() throws {
+    @MainActor func testRepeatedSessionsDoNotReuseCompletionState() throws {
         var lifecycle = RecordingLifecycle()
         var completed = 0
         for index in 0..<100 {

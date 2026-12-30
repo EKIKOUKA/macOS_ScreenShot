@@ -1,9 +1,8 @@
 import Cocoa
 import XCTest
 
-@MainActor
-final class LastAreaTests: XCTestCase {
-    func testCancelledSelectionDoesNotReplaceConfirmedArea() throws {
+nonisolated final class LastAreaTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testCancelledSelectionDoesNotReplaceConfirmedArea() throws {
         let screen = try XCTUnwrap(NSScreen.main)
         withDefaults(["lastSelectionRect": nil, "lastSelectionScreenFrame": nil, "playCopySound": false]) {
             let controller = OverlayWindowController(screen: screen)

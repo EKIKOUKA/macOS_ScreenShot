@@ -1,22 +1,21 @@
 import AVFoundation
 import XCTest
 
-@MainActor
-final class VideoExportEncodingPlanTests: XCTestCase {
-    private func source(rate: Double = 2_000_000, codec: CMVideoCodecType? = kCMVideoCodecType_H264,
+nonisolated final class VideoExportEncodingPlanTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func source(rate: Double = 2_000_000, codec: CMVideoCodecType? = kCMVideoCodecType_H264,
                         fps: Double = 30, period: Double = 1.0 / 30,
                         size: CGSize = CGSize(width: 1920, height: 1080)) -> VideoExportEncodingPlan.Source {
         .init(size: size, averageBitrate: rate, codec: codec, nominalFPS: fps, minimumFrameDuration: period)
     }
 
-    private func plan(_ source: VideoExportEncodingPlan.Source, quality: VideoQuality = .medium,
+    @MainActor private func plan(_ source: VideoExportEncodingPlan.Source, quality: VideoQuality = .medium,
                       scale: Double = 1, sourceDuration: Double = 120,
                       outputDuration: Double = 120) throws -> VideoExportEncodingPlan {
         try XCTUnwrap(VideoExportEncodingPlan.make(source: source, scale: scale, quality: quality,
             sourceDuration: sourceDuration, outputDuration: outputDuration))
     }
 
-    func testCompressedH264DoesNotInheritLiveRecordingBitrateFloor() throws {
+    @MainActor func testCompressedH264DoesNotInheritLiveRecordingBitrateFloor() throws {
         let medium = try plan(source())
         let low = try plan(source(), quality: .low)
         XCTAssertEqual(medium.videoBitrate, 1_600_000)
@@ -27,7 +26,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         XCTAssertEqual(medium.outputSettings[AVVideoWidthKey] as? Int, 1920)
     }
 
-    func testSparseAndDifferentCodecSourcesDoNotUseMisleadingAverageAsACap() throws {
+    @MainActor func testSparseAndDifferentCodecSourcesDoNotUseMisleadingAverageAsACap() throws {
         let sparse = try plan(source(rate: 1_200, fps: 1))
         let unknownRate = try plan(source(rate: .nan))
         XCTAssertEqual(sparse.videoBitrate, unknownRate.videoBitrate)
@@ -39,7 +38,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         XCTAssertEqual(ntsc.videoBitrate, 1_600_000)
     }
 
-    func testResolvedCadenceControlsBudgetInsteadOfAShortHeartbeatInterval() throws {
+    @MainActor func testResolvedCadenceControlsBudgetInsteadOfAShortHeartbeatInterval() throws {
         var recording = source(rate: 430_000, fps: 15.48, period: 0.01345)
         recording.frameDuration = CMTime(value: 1, timescale: 30)
         let actual = try plan(recording)
@@ -48,7 +47,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         XCTAssertNil(actual.estimatedBytes(duration: 3600, audioTrackCount: 2, audioBitrate: 128_000))
     }
 
-    func testSizeEstimatesRequireAComparableSourceRatherThanOnlyAnEncoderBudget() throws {
+    @MainActor func testSizeEstimatesRequireAComparableSourceRatherThanOnlyAnEncoderBudget() throws {
         for input in [source(rate: 1_200, fps: 1), source(rate: .nan),
                       source(codec: kCMVideoCodecType_HEVC), source(codec: nil)] {
             let target = try plan(input)
@@ -61,7 +60,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
             .estimatedBytes(duration: 60, audioTrackCount: 1, audioBitrate: 128_000))
     }
 
-    func testDownscalingReducesBudgetAndFasterMotionGetsAllowance() throws {
+    @MainActor func testDownscalingReducesBudgetAndFasterMotionGetsAllowance() throws {
         let full = try plan(source())
         let half = try plan(source(), scale: 0.5)
         XCTAssertEqual(half.width, 960)
@@ -73,7 +72,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         XCTAssertEqual(held.videoBitrate, full.videoBitrate)
     }
 
-    func testEstimatesUseEditedDurationAndEveryAudioTrackEvenAtEightHours() throws {
+    @MainActor func testEstimatesUseEditedDurationAndEveryAudioTrackEvenAtEightHours() throws {
         let plan = try plan(source())
         let short = try XCTUnwrap(plan.estimatedBytes(duration: 60, audioTrackCount: 0, audioBitrate: 128_000))
         let long = try XCTUnwrap(plan.estimatedBytes(duration: 28_800, audioTrackCount: 2, audioBitrate: 128_000))
@@ -85,7 +84,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         XCTAssertNil(plan.estimatedBytes(duration: 1, audioTrackCount: -1, audioBitrate: 128_000))
     }
 
-    func testMalformedMetadataNeverTrapsOrCreatesAnUnboundedEncoderTarget() throws {
+    @MainActor func testMalformedMetadataNeverTrapsOrCreatesAnUnboundedEncoderTarget() throws {
         for value in [Double.nan, .infinity, -.infinity, .greatestFiniteMagnitude, -1, 0] {
             XCTAssertNil(VideoExportEncodingPlan.make(source: source(), scale: value, quality: .medium,
                 sourceDuration: 120, outputDuration: 120))
@@ -98,7 +97,7 @@ final class VideoExportEncodingPlanTests: XCTestCase {
         }
     }
 
-    func testPreparedMetadataAndPlannedWriterProduceDecodableAudioAndVideo() async throws {
+    @MainActor func testPreparedMetadataAndPlannedWriterProduceDecodableAudioAndVideo() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

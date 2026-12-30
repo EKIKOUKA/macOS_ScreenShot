@@ -4,15 +4,14 @@ import XCTest
 /// Gestures that confirm (copy) a capture must only fire when the user meant
 /// them: a drag is never a double-click, and a ⌘C another app injects right
 /// after a mouse-up is not a copy request.
-@MainActor
-final class OverlayConfirmGestureTests: XCTestCase {
+nonisolated final class OverlayConfirmGestureTests: MainActorTestCase, @unchecked Sendable {
 
-    private let settings: [String: Any?] = [
+    @MainActor private let settings: [String: Any?] = [
         "captureSnapMode": OverlayView.SnapMode.off.rawValue,
         "doubleClickToCopy": true,
     ]
 
-    private func makeSelectedOverlay() -> (OverlayView, RecordingOverlayDelegate) {
+    @MainActor private func makeSelectedOverlay() -> (OverlayView, RecordingOverlayDelegate) {
         let view = OverlayView()
         view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
         view.screenshotImage = ImageProbe.quadrantImage(width: 400, height: 300)
@@ -26,7 +25,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
         return (view, delegate)
     }
 
-    private func mouse(_ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1,
+    @MainActor private func mouse(_ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1,
                        timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) -> NSEvent {
         guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: timestamp,
                                              windowNumber: 0, context: nil, eventNumber: 0,
@@ -36,7 +35,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
         return event
     }
 
-    private func commandC(at timestamp: TimeInterval) -> NSEvent {
+    @MainActor private func commandC(at timestamp: TimeInterval) -> NSEvent {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                            timestamp: timestamp, windowNumber: 0, context: nil,
                                            characters: "c", charactersIgnoringModifiers: "c",
@@ -51,7 +50,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
     /// Trackpad "tap to click" users drag with a double tap: the drag's
     /// mouse-down arrives with clickCount 2. Every arrow drawn that way used
     /// to copy the capture and stack another floating thumbnail.
-    func testDoubleTapDragDrawsAnAnnotationInsteadOfCopying() {
+    @MainActor func testDoubleTapDragDrawsAnAnnotationInsteadOfCopying() {
         withDefaults(settings) {
             let (view, delegate) = makeSelectedOverlay()
             view.currentTool = .arrow
@@ -69,7 +68,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
         }
     }
 
-    func testDoubleClickWithoutMovingStillCopies() {
+    @MainActor func testDoubleClickWithoutMovingStillCopies() {
         withDefaults(settings) {
             let (view, delegate) = makeSelectedOverlay()
             view.currentTool = .arrow
@@ -84,7 +83,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
         }
     }
 
-    func testDoubleClickWithANumberToolCopiesWithoutTheFirstClicksNumber() {
+    @MainActor func testDoubleClickWithANumberToolCopiesWithoutTheFirstClicksNumber() {
         withDefaults(settings) {
             let (view, delegate) = makeSelectedOverlay()
             view.currentTool = .number
@@ -101,7 +100,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
 
     /// A second click whose mouse-up never arrived must not make the next,
     /// unrelated press copy the capture.
-    func testALostSecondClickMouseUpDoesNotTurnTheNextDragIntoACopy() {
+    @MainActor func testALostSecondClickMouseUpDoesNotTurnTheNextDragIntoACopy() {
         withDefaults(settings) {
             let (view, delegate) = makeSelectedOverlay()
             view.currentTool = .arrow
@@ -122,7 +121,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
 
     // MARK: - Injected ⌘C (#477)
 
-    func testCommandCRightAfterAnAnnotationDragDoesNotConfirm() {
+    @MainActor func testCommandCRightAfterAnAnnotationDragDoesNotConfirm() {
         withDefaults(settings) {
             let (view, delegate) = makeSelectedOverlay()
             view.currentTool = .arrow
@@ -136,7 +135,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
         }
     }
 
-    func testCommandCRightAfterTheSelectionMouseUpDoesNotConfirm() {
+    @MainActor func testCommandCRightAfterTheSelectionMouseUpDoesNotConfirm() {
         withDefaults(settings) {
             let (view, delegate) = makeSelectedOverlay()   // mouse-up at t = 0
             XCTAssertTrue(view.performKeyEquivalent(with: commandC(at: 0.1)))
@@ -144,7 +143,7 @@ final class OverlayConfirmGestureTests: XCTestCase {
         }
     }
 
-    func testCommandCAfterThePauseConfirms() {
+    @MainActor func testCommandCAfterThePauseConfirms() {
         withDefaults(settings) {
             let (view, delegate) = makeSelectedOverlay()
             XCTAssertTrue(view.performKeyEquivalent(with: commandC(at: 0.5)))

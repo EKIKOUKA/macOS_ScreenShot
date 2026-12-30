@@ -6,10 +6,9 @@ import XCTest
 /// fire it — before #302 was fixed, a right-click anchored selection, F and R
 /// left the OCR entry point looking like an ordinary screenshot (or like a
 /// frozen selection with no toolbar at all).
-@MainActor
-final class OverlayAutoSelectionTests: XCTestCase {
+nonisolated final class OverlayAutoSelectionTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeOverlay(width: CGFloat = 400, height: CGFloat = 300) -> (OverlayView, RecordingOverlayDelegate) {
+    @MainActor private func makeOverlay(width: CGFloat = 400, height: CGFloat = 300) -> (OverlayView, RecordingOverlayDelegate) {
         let view = OverlayView()
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         view.screenshotImage = ImageProbe.quadrantImage(width: Int(width), height: Int(height))
@@ -18,7 +17,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         return (view, delegate)
     }
 
-    private func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1) -> NSEvent {
+    @MainActor private func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1) -> NSEvent {
         guard let event = NSEvent.mouseEvent(
             with: type,
             location: point,
@@ -35,21 +34,21 @@ final class OverlayAutoSelectionTests: XCTestCase {
         return event
     }
 
-    private func drag(_ view: OverlayView, from start: NSPoint, to end: NSPoint) {
+    @MainActor private func drag(_ view: OverlayView, from start: NSPoint, to end: NSPoint) {
         view.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
         view.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end))
         view.mouseUp(with: mouseEvent(.leftMouseUp, at: end))
     }
 
-    private func anchorSelect(_ view: OverlayView, from start: NSPoint, to end: NSPoint) {
+    @MainActor private func anchorSelect(_ view: OverlayView, from start: NSPoint, to end: NSPoint) {
         view.rightMouseDown(with: mouseEvent(.rightMouseDown, at: start))
         view.rightMouseDown(with: mouseEvent(.rightMouseDown, at: end))
     }
 
-    private let snapOff: [String: Any?] = ["captureSnapMode": OverlayView.SnapMode.off.rawValue]
-    private let snapOn: [String: Any?] = ["captureSnapMode": OverlayView.SnapMode.window.rawValue]
+    @MainActor private let snapOff: [String: Any?] = ["captureSnapMode": OverlayView.SnapMode.off.rawValue]
+    @MainActor private let snapOn: [String: Any?] = ["captureSnapMode": OverlayView.SnapMode.window.rawValue]
 
-    func testOneShotRatioConstrainsDragOnSecondDisplayUntilReset() {
+    @MainActor func testOneShotRatioConstrainsDragOnSecondDisplayUntilReset() {
         withDefaults(["keepAspectRatio": false, "openEditorAfterSelection": false]) {
             let (first, _) = makeOverlay()
             let (second, _) = makeOverlay()
@@ -66,7 +65,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
-    func testKeptResolutionStillConstrainsTheNextDragUntilDisabled() {
+    @MainActor func testKeptResolutionStillConstrainsTheNextDragUntilDisabled() {
         withDefaults(["keepAspectRatio": true, "keepAspectRatioValue": 0,
                       "preSelectionResolutionPresetKind": nil, "preSelectionResolutionPresetWidth": nil,
                       "preSelectionResolutionPresetHeight": nil, "openEditorAfterSelection": false]) {
@@ -89,7 +88,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
-    func testDefaultPinShortcutAfterDragSelection() {
+    @MainActor func testDefaultPinShortcutAfterDragSelection() {
         withDefaults(["overlayToolShortcuts": nil, "openEditorAfterSelection": false, "keepAspectRatio": false]) {
             let (view, delegate) = makeOverlay()
             drag(view, from: NSPoint(x: 20, y: 20), to: NSPoint(x: 220, y: 180))
@@ -100,7 +99,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
 
     // MARK: - Capture OCR & QR
 
-    func testDragSelectionRunsOCR() {
+    @MainActor func testDragSelectionRunsOCR() {
         withDefaults(snapOff) {
             let (view, delegate) = makeOverlay()
             view.autoOCRMode = true
@@ -110,7 +109,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
-    func testRightClickAnchoredSelectionRunsOCR() {
+    @MainActor func testRightClickAnchoredSelectionRunsOCR() {
         withDefaults(snapOff) {
             let (view, delegate) = makeOverlay()
             view.autoOCRMode = true
@@ -122,7 +121,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
-    func testFullScreenKeyRunsOCR() {
+    @MainActor func testFullScreenKeyRunsOCR() {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()
             view.autoOCRMode = true
@@ -133,7 +132,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
-    func testRestoredSelectionRunsOCR() {
+    @MainActor func testRestoredSelectionRunsOCR() {
         let (view, delegate) = makeOverlay()
         view.autoOCRMode = true
         // R (restore last area) and Capture Last Area land here.
@@ -144,7 +143,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
 
     // MARK: - Other one-shot entry points share the same paths
 
-    func testRightClickAnchoredSelectionRunsEveryEntryPointAction() {
+    @MainActor func testRightClickAnchoredSelectionRunsEveryEntryPointAction() {
         withDefaults(snapOff) {
             let (quick, quickDelegate) = makeOverlay()
             quick.autoQuickSaveMode = true
@@ -168,7 +167,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
-    func testFullScreenKeyStillQuickSaves() {
+    @MainActor func testFullScreenKeyStillQuickSaves() {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()
             view.autoQuickSaveMode = true
@@ -177,7 +176,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         }
     }
 
-    func testPlainSelectionTriggersNoAction() {
+    @MainActor func testPlainSelectionTriggersNoAction() {
         withDefaults(snapOff) {
             let (view, delegate) = makeOverlay()
             anchorSelect(view, from: NSPoint(x: 20, y: 20), to: NSPoint(x: 200, y: 150))
@@ -190,14 +189,14 @@ final class OverlayAutoSelectionTests: XCTestCase {
 
     // MARK: - While OCR runs
 
-    private func recognizingOverlay() -> (OverlayView, RecordingOverlayDelegate) {
+    @MainActor private func recognizingOverlay() -> (OverlayView, RecordingOverlayDelegate) {
         let (view, delegate) = makeOverlay()
         view.applySelection(NSRect(x: 30, y: 40, width: 200, height: 150))
         view.isRecognizingText = true
         return (view, delegate)
     }
 
-    func testRecognitionHidesTheToolbarAndShowsASpinner() {
+    @MainActor func testRecognitionHidesTheToolbarAndShowsASpinner() {
         let (view, _) = recognizingOverlay()
         XCTAssertFalse(view.showToolbars)
         XCTAssertTrue(view.subviews.contains { $0.subviews.contains { $0 is NSProgressIndicator } })
@@ -206,7 +205,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         XCTAssertFalse(view.subviews.contains { $0.subviews.contains { $0 is NSProgressIndicator } })
     }
 
-    func testConfirmingIsHeldWhileRecognizing() {
+    @MainActor func testConfirmingIsHeldWhileRecognizing() {
         let (view, delegate) = recognizingOverlay()
         let inside = NSPoint(x: 100, y: 100)
         view.mouseDown(with: mouseEvent(.leftMouseDown, at: inside))
@@ -220,13 +219,13 @@ final class OverlayAutoSelectionTests: XCTestCase {
         XCTAssertEqual(view.selectionRect, NSRect(x: 30, y: 40, width: 200, height: 150))
     }
 
-    func testEscapeAbandonsRecognition() {
+    @MainActor func testEscapeAbandonsRecognition() {
         let (view, delegate) = recognizingOverlay()
         view.keyDown(with: TestKeyEvent.keyDown(characters: "\u{1b}", keyCode: TestKeyEvent.Code.escape))
         XCTAssertEqual(delegate.cancels, 1)
     }
 
-    func testResetClearsRecognition() {
+    @MainActor func testResetClearsRecognition() {
         let (view, _) = recognizingOverlay()
         view.reset()
         XCTAssertFalse(view.isRecognizingText, "a pooled overlay must not start the next session locked")
@@ -237,7 +236,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
     /// Overlay controllers are pooled across capture sessions, so an OCR result
     /// that arrives after Escape (or after the next capture began) belongs to a
     /// session that no longer exists.
-    private func pooledController() throws -> OverlayWindowController {
+    @MainActor private func pooledController() throws -> OverlayWindowController {
         let screen = try XCTUnwrap(NSScreen.main, "no main screen in this environment")
         let controller = OverlayWindowController(screen: screen)
         let image = ImageProbe.quadrantImage(width: 64, height: 48)
@@ -245,14 +244,14 @@ final class OverlayAutoSelectionTests: XCTestCase {
         return controller
     }
 
-    private func drainMainQueue() {
+    @MainActor private func drainMainQueue() {
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
         // One main-queue hop; generous so a heavily loaded runner can't time it out.
         wait(for: [drained], timeout: 10)
     }
 
-    func testOCRResultEndsItsOwnSession() throws {
+    @MainActor func testOCRResultEndsItsOwnSession() throws {
         try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
         let controller = try pooledController()
         defer { controller.tearDown() }
@@ -268,7 +267,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         XCTAssertFalse(controller.hasSelection, "the result closes the overlay it was started from")
     }
 
-    func testLateOCRResultLeavesTheNextSessionAlone() throws {
+    @MainActor func testLateOCRResultLeavesTheNextSessionAlone() throws {
         try XCTSkipIf(NSScreen.main == nil, "no main screen in this environment")
         let controller = try pooledController()
         defer { controller.tearDown() }

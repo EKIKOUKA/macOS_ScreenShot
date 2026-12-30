@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 
-final class ToolbarButtonIconTests: XCTestCase {
+nonisolated final class ToolbarButtonIconTests: MainActorTestCase, @unchecked Sendable {
 
     /// The text tool must not use a locale-sensitive SF Symbol: "textformat"
     /// renders as a CJK glyph on Chinese systems. The custom "T" icon has to

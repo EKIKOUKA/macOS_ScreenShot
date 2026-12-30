@@ -6,45 +6,45 @@ import XCTest
 /// nothing. These tests drive the matcher with synthesized events, which is the
 /// deterministic half — the ASCII fallback path reads the machine's live
 /// keyboard layout and is exercised separately below.
-final class KeyboardShortcutMatcherTests: XCTestCase {
+nonisolated final class KeyboardShortcutMatcherTests: MainActorTestCase, @unchecked Sendable {
 
-    func testMatchesTheSameCharacterAndModifiers() {
+    @MainActor func testMatchesTheSameCharacterAndModifiers() {
         let event = TestKeyEvent.keyDown(characters: "z", keyCode: TestKeyEvent.Code.z, modifiers: [.command])
         XCTAssertTrue(KeyboardShortcutMatcher.matches(event, character: "z", modifiers: [.command]))
     }
 
-    func testCharacterComparisonIgnoresCase() {
+    @MainActor func testCharacterComparisonIgnoresCase() {
         let event = TestKeyEvent.keyDown(characters: "Z", keyCode: TestKeyEvent.Code.z, modifiers: [.command, .shift])
         XCTAssertTrue(KeyboardShortcutMatcher.matches(event, character: "z", modifiers: [.command, .shift]))
         XCTAssertTrue(KeyboardShortcutMatcher.matches(event, character: "Z", modifiers: [.command, .shift]))
     }
 
-    func testModifiersMustMatchExactly() {
+    @MainActor func testModifiersMustMatchExactly() {
         let event = TestKeyEvent.keyDown(characters: "z", keyCode: TestKeyEvent.Code.z, modifiers: [.command, .shift])
         XCTAssertFalse(KeyboardShortcutMatcher.matches(event, character: "z", modifiers: [.command]),
                        "⌘⇧Z must not trigger a plain ⌘Z binding — that's how redo would fire undo")
         XCTAssertTrue(KeyboardShortcutMatcher.matches(event, character: "z", modifiers: [.command, .shift]))
     }
 
-    func testIrrelevantModifiersAreIgnored() {
+    @MainActor func testIrrelevantModifiersAreIgnored() {
         let event = TestKeyEvent.keyDown(characters: "z", keyCode: TestKeyEvent.Code.z,
                                          modifiers: [.command, .capsLock, .function, .numericPad])
         XCTAssertTrue(KeyboardShortcutMatcher.matches(event, character: "z", modifiers: [.command]),
                       "caps lock shouldn't break a shortcut")
     }
 
-    func testModifierExtractionKeepsOnlyTheFourThatMatter() {
+    @MainActor func testModifierExtractionKeepsOnlyTheFourThatMatter() {
         let event = TestKeyEvent.keyDown(characters: "a", keyCode: TestKeyEvent.Code.a,
                                          modifiers: [.command, .option, .capsLock, .help])
         XCTAssertEqual(KeyboardShortcutMatcher.modifiers(in: event), [.command, .option])
     }
 
-    func testADifferentCharacterDoesNotMatch() {
+    @MainActor func testADifferentCharacterDoesNotMatch() {
         let event = TestKeyEvent.keyDown(characters: "y", keyCode: TestKeyEvent.Code.y, modifiers: [.command])
         XCTAssertFalse(KeyboardShortcutMatcher.matches(event, character: "z", modifiers: [.command]))
     }
 
-    func testSemanticCharacterFollowsTheLayoutsCharacterNotTheKeyCode() {
+    @MainActor func testSemanticCharacterFollowsTheLayoutsCharacterNotTheKeyCode() {
         // A QWERTZ keyboard reports "y" from the key that is Z on QWERTY. The
         // matcher must follow the printed character, so ⌘Z stays ⌘Z.
         let qwertz = TestKeyEvent.keyDown(characters: "y", keyCode: TestKeyEvent.Code.z, modifiers: [.command])
@@ -52,17 +52,17 @@ final class KeyboardShortcutMatcherTests: XCTestCase {
         XCTAssertTrue(KeyboardShortcutMatcher.matches(qwertz, character: "y", modifiers: [.command]))
     }
 
-    func testToolCharactersIncludeTheTypedCharacter() {
+    @MainActor func testToolCharactersIncludeTheTypedCharacter() {
         let event = TestKeyEvent.keyDown(characters: "r", keyCode: 15)
         XCTAssertTrue(KeyboardShortcutMatcher.toolCharacters(for: event).contains("r"))
     }
 
-    func testToolCharactersAreLowercased() {
+    @MainActor func testToolCharactersAreLowercased() {
         let event = TestKeyEvent.keyDown(characters: "R", keyCode: 15, modifiers: [.shift])
         XCTAssertTrue(KeyboardShortcutMatcher.toolCharacters(for: event).contains("r"))
     }
 
-    func testNonLatinInputStillOffersAnASCIIFallback() {
+    @MainActor func testNonLatinInputStillOffersAnASCIIFallback() {
         // Cyrillic "я" — the app's Latin defaults have to stay reachable, so the
         // matcher offers the ASCII-capable layout's character as well.
         let event = TestKeyEvent.keyDown(characters: "я", keyCode: TestKeyEvent.Code.z)
@@ -72,7 +72,7 @@ final class KeyboardShortcutMatcherTests: XCTestCase {
         XCTAssertTrue(candidates.contains { $0.unicodeScalars.first?.isASCII == true })
     }
 
-    func testControlCharactersAreNotShortcuts() {
+    @MainActor func testControlCharactersAreNotShortcuts() {
         for character in ["\n", "\r", "\t", "\u{1B}", "\0"] {
             let event = TestKeyEvent.keyDown(characters: character, keyCode: TestKeyEvent.Code.escape)
             XCTAssertFalse(KeyboardShortcutMatcher.matches(event, character: character, modifiers: []),
@@ -80,7 +80,7 @@ final class KeyboardShortcutMatcherTests: XCTestCase {
         }
     }
 
-    func testMultiCharacterInputIsNotAShortcut() {
+    @MainActor func testMultiCharacterInputIsNotAShortcut() {
         let event = TestKeyEvent.keyDown(characters: "ab", keyCode: TestKeyEvent.Code.a)
         XCTAssertFalse(KeyboardShortcutMatcher.matches(event, character: "ab", modifiers: []))
     }
@@ -88,18 +88,18 @@ final class KeyboardShortcutMatcherTests: XCTestCase {
 
 /// Undo/redo chords are user-configurable, and a mis-resolved chord either does
 /// nothing or does the opposite of what the user meant.
-final class EditorCommandShortcutTests: XCTestCase {
+nonisolated final class EditorCommandShortcutTests: MainActorTestCase, @unchecked Sendable {
 
-    private let undoKey = "editorCommandShortcuts.undo"
-    private let redoKey = "editorCommandShortcuts.redo"
+    @MainActor private let undoKey = "editorCommandShortcuts.undo"
+    @MainActor private let redoKey = "editorCommandShortcuts.redo"
 
-    private func withCleanShortcuts(_ body: () throws -> Void) rethrows {
+    @MainActor private func withCleanShortcuts(_ body: () throws -> Void) rethrows {
         try withDefaults([undoKey: nil, redoKey: nil], body)
     }
 
     // MARK: - Defaults
 
-    func testDefaultUndoAndRedoChords() {
+    @MainActor func testDefaultUndoAndRedoChords() {
         withCleanShortcuts {
             XCTAssertEqual(EditorCommandShortcutManager.shortcuts(for: .undo),
                            [.init(character: "z", modifiers: [.command])])
@@ -109,7 +109,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testDefaultChordsResolveToTheirActions() {
+    @MainActor func testDefaultChordsResolveToTheirActions() {
         withCleanShortcuts {
             let undo = TestKeyEvent.keyDown(characters: "z", keyCode: TestKeyEvent.Code.z, modifiers: [.command])
             let redoShift = TestKeyEvent.keyDown(characters: "z", keyCode: TestKeyEvent.Code.z, modifiers: [.command, .shift])
@@ -121,7 +121,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testAnUnboundChordResolvesToNothing() {
+    @MainActor func testAnUnboundChordResolvesToNothing() {
         withCleanShortcuts {
             let event = TestKeyEvent.keyDown(characters: "q", keyCode: 12, modifiers: [.command, .option])
             XCTAssertNil(EditorCommandShortcutManager.action(for: event))
@@ -130,13 +130,13 @@ final class EditorCommandShortcutTests: XCTestCase {
 
     // MARK: - Shortcut normalization
 
-    func testShortcutsNormalizeCaseAndIrrelevantModifiers() {
+    @MainActor func testShortcutsNormalizeCaseAndIrrelevantModifiers() {
         let upper = EditorCommandShortcutManager.Shortcut(character: "Z", modifiers: [.command, .capsLock])
         let lower = EditorCommandShortcutManager.Shortcut(character: "z", modifiers: [.command])
         XCTAssertEqual(upper, lower, "the same chord typed with caps lock on must compare equal")
     }
 
-    func testShortcutRoundTripsThroughItsStoredForm() throws {
+    @MainActor func testShortcutRoundTripsThroughItsStoredForm() throws {
         let shortcut = EditorCommandShortcutManager.Shortcut(character: "k", modifiers: [.command, .option])
         let decoded = try JSONDecoder().decode(
             EditorCommandShortcutManager.Shortcut.self,
@@ -147,7 +147,7 @@ final class EditorCommandShortcutTests: XCTestCase {
 
     // MARK: - Rebinding
 
-    func testRebindingTakesTheChordFromTheOtherAction() {
+    @MainActor func testRebindingTakesTheChordFromTheOtherAction() {
         withCleanShortcuts {
             // Bind ⌘Z (undo's default) to redo.
             EditorCommandShortcutManager.setShortcut(.init(character: "z", modifiers: [.command]), for: .redo)
@@ -161,7 +161,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testRebindingReplacesRatherThanAppends() {
+    @MainActor func testRebindingReplacesRatherThanAppends() {
         withCleanShortcuts {
             EditorCommandShortcutManager.setShortcut(.init(character: "u", modifiers: [.command]), for: .undo)
             XCTAssertEqual(EditorCommandShortcutManager.shortcuts(for: .undo).count, 1)
@@ -169,7 +169,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testDisableRemovesTheBindingWithoutRestoringTheDefault() {
+    @MainActor func testDisableRemovesTheBindingWithoutRestoringTheDefault() {
         withCleanShortcuts {
             EditorCommandShortcutManager.disable(.undo)
             XCTAssertTrue(EditorCommandShortcutManager.shortcuts(for: .undo).isEmpty,
@@ -180,7 +180,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testResetBringsBackTheDefault() {
+    @MainActor func testResetBringsBackTheDefault() {
         withCleanShortcuts {
             EditorCommandShortcutManager.disable(.undo)
             EditorCommandShortcutManager.reset(.undo)
@@ -189,7 +189,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testCorruptStoredDataFallsBackToDefaults() {
+    @MainActor func testCorruptStoredDataFallsBackToDefaults() {
         withDefaults([undoKey: Data("not json".utf8)]) {
             XCTAssertEqual(EditorCommandShortcutManager.shortcuts(for: .undo),
                            [.init(character: "z", modifiers: [.command])],
@@ -197,7 +197,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testDisplayStringsAreHumanReadable() {
+    @MainActor func testDisplayStringsAreHumanReadable() {
         withCleanShortcuts {
             let undo = EditorCommandShortcutManager.displayString(for: .undo)
             XCTAssertTrue(undo.contains("\u{2318}"), "expected ⌘ in \(undo)")
@@ -205,7 +205,7 @@ final class EditorCommandShortcutTests: XCTestCase {
         }
     }
 
-    func testMenuItemGetsTheConfiguredChord() {
+    @MainActor func testMenuItemGetsTheConfiguredChord() {
         withCleanShortcuts {
             let item = NSMenuItem()
             EditorCommandShortcutManager.applyPrimaryMenuShortcut(for: .undo, to: item)
@@ -216,11 +216,11 @@ final class EditorCommandShortcutTests: XCTestCase {
 }
 
 /// Single-key tool shortcuts in the overlay.
-final class ToolShortcutTests: XCTestCase {
+nonisolated final class ToolShortcutTests: MainActorTestCase, @unchecked Sendable {
 
-    private let toolsKey = "overlayToolShortcuts"
+    @MainActor private let toolsKey = "overlayToolShortcuts"
 
-    func testDefaultsAreTheDocumentedLetters() {
+    @MainActor func testDefaultsAreTheDocumentedLetters() {
         withDefaults([toolsKey: nil]) {
             let expected: [ToolShortcutManager.Action: String] = [
                 .pencil: "p", .arrow: "a", .line: "l", .rectangle: "r", .ellipse: "o",
@@ -234,7 +234,7 @@ final class ToolShortcutTests: XCTestCase {
         }
     }
 
-    func testEveryDefaultIsEitherUniqueOrDeliberatelyUnbound() {
+    @MainActor func testEveryDefaultIsEitherUniqueOrDeliberatelyUnbound() {
         withDefaults([toolsKey: nil]) {
             var seen: [String: String] = [:]
             for action in ToolShortcutManager.Action.allCases {
@@ -248,7 +248,7 @@ final class ToolShortcutTests: XCTestCase {
         }
     }
 
-    func testSettingAKeyChangesTheLookup() {
+    @MainActor func testSettingAKeyChangesTheLookup() {
         withDefaults([toolsKey: nil]) {
             let original = ToolShortcutManager.key(for: .pencil)
             defer { ToolShortcutManager.setKey(original, for: .pencil) }
@@ -263,7 +263,7 @@ final class ToolShortcutTests: XCTestCase {
         }
     }
 
-    func testAnEmptyKeyDisablesTheShortcut() {
+    @MainActor func testAnEmptyKeyDisablesTheShortcut() {
         withDefaults([toolsKey: nil]) {
             let original = ToolShortcutManager.key(for: .rectangle)
             defer { ToolShortcutManager.setKey(original, for: .rectangle) }
@@ -275,21 +275,21 @@ final class ToolShortcutTests: XCTestCase {
         }
     }
 
-    func testDisplayStringsNameTheSpaceKey() {
+    @MainActor func testDisplayStringsNameTheSpaceKey() {
         withDefaults([toolsKey: nil]) {
             XCTAssertEqual(ToolShortcutManager.displayString(for: .moveSelection), L("Space"))
             XCTAssertEqual(ToolShortcutManager.displayString(for: .pencil), "P")
         }
     }
 
-    func testUnboundCharactersResolveToNothing() {
+    @MainActor func testUnboundCharactersResolveToNothing() {
         withDefaults([toolsKey: nil]) {
             ToolShortcutManager.setKey(ToolShortcutManager.key(for: .pencil), for: .pencil)  // force a cache rebuild
             XCTAssertNil(ToolShortcutManager.lookupAction(for: "~"))
         }
     }
 
-    func testEveryActionHasALabel() {
+    @MainActor func testEveryActionHasALabel() {
         for action in ToolShortcutManager.Action.allCases {
             XCTAssertFalse(action.label.isEmpty, "\(action.rawValue) has no label for the settings list")
         }
@@ -298,9 +298,9 @@ final class ToolShortcutTests: XCTestCase {
 
 /// Global hotkeys stay physical key-code bindings; only their display strings
 /// are translated. These cover the parts that don't touch Carbon registration.
-final class HotkeyManagerTests: XCTestCase {
+nonisolated final class HotkeyManagerTests: MainActorTestCase, @unchecked Sendable {
 
-    func testEverySlotHasDistinctDefaultsKeys() {
+    @MainActor func testEverySlotHasDistinctDefaultsKeys() {
         var seen = Set<String>()
         for slot in HotkeyManager.HotkeySlot.allCases {
             for key in [slot.keyCodeKey, slot.modifiersKey, slot.disabledKey] {
@@ -309,7 +309,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testSavingAndReadingAHotkeyRoundTrips() {
+    @MainActor func testSavingAndReadingAHotkeyRoundTrips() {
         let slot = HotkeyManager.HotkeySlot.captureArea
         withDefaults([slot.keyCodeKey: nil, slot.modifiersKey: nil, slot.disabledKey: nil]) {
             HotkeyManager.saveHotkey(for: slot, keyCode: 12, modifiers: UInt32(cmdKey | shiftKey))
@@ -319,7 +319,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testAnUnsetHotkeyReportsItsDefault() {
+    @MainActor func testAnUnsetHotkeyReportsItsDefault() {
         let slot = HotkeyManager.HotkeySlot.captureArea
         withDefaults([slot.keyCodeKey: nil, slot.modifiersKey: nil, slot.disabledKey: nil]) {
             let read = HotkeyManager.readHotkey(for: slot)
@@ -328,7 +328,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testDisablingAHotkeyReportsNoBinding() {
+    @MainActor func testDisablingAHotkeyReportsNoBinding() {
         let slot = HotkeyManager.HotkeySlot.recordArea
         withDefaults([slot.keyCodeKey: nil, slot.modifiersKey: nil, slot.disabledKey: nil]) {
             HotkeyManager.disableHotkey(for: slot)
@@ -339,7 +339,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testSavingAfterDisablingReEnables() {
+    @MainActor func testSavingAfterDisablingReEnables() {
         let slot = HotkeyManager.HotkeySlot.recordArea
         withDefaults([slot.keyCodeKey: nil, slot.modifiersKey: nil, slot.disabledKey: nil]) {
             HotkeyManager.disableHotkey(for: slot)
@@ -348,12 +348,12 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    private func withCleanHotkeys(_ slots: [HotkeyManager.HotkeySlot], _ body: () -> Void) {
+    @MainActor private func withCleanHotkeys(_ slots: [HotkeyManager.HotkeySlot], _ body: () -> Void) {
         let keys = slots.flatMap { [$0.keyCodeKey, $0.modifiersKey, $0.disabledKey] }
         withDefaults(Dictionary(uniqueKeysWithValues: keys.map { ($0, nil as Any?) }), body)
     }
 
-    func testAssigningAChordTakesItAwayFromTheSlotThatHadIt() {
+    @MainActor func testAssigningAChordTakesItAwayFromTheSlotThatHadIt() {
         let first = HotkeyManager.HotkeySlot.recordGIF
         let second = HotkeyManager.HotkeySlot.scrollCapture
         let mods = UInt32(cmdKey | optionKey)
@@ -368,7 +368,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testAssigningAnotherSlotsDefaultChordClearsThatSlot() {
+    @MainActor func testAssigningAnotherSlotsDefaultChordClearsThatSlot() {
         // Capture Area is unset, so it is bound through its default (Cmd+Shift+X).
         let area = HotkeyManager.HotkeySlot.captureArea
         let screen = HotkeyManager.HotkeySlot.captureFullScreen
@@ -381,7 +381,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testResettingToADefaultTakesItBackFromAnotherSlot() {
+    @MainActor func testResettingToADefaultTakesItBackFromAnotherSlot() {
         let screen = HotkeyManager.HotkeySlot.captureFullScreen
         let recordGIF = HotkeyManager.HotkeySlot.recordGIF
         withCleanHotkeys([screen, recordGIF]) {
@@ -393,7 +393,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testADifferentModifierIsADifferentChord() {
+    @MainActor func testADifferentModifierIsADifferentChord() {
         let first = HotkeyManager.HotkeySlot.recordGIF
         let second = HotkeyManager.HotkeySlot.scrollCapture
         withCleanHotkeys([first, second]) {
@@ -404,7 +404,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testDuplicatesLeftByAnImportKeepOnlyTheFirstSlot() {
+    @MainActor func testDuplicatesLeftByAnImportKeepOnlyTheFirstSlot() {
         let area = HotkeyManager.HotkeySlot.captureArea
         let recordGIF = HotkeyManager.HotkeySlot.recordGIF
         let scrollCapture = HotkeyManager.HotkeySlot.scrollCapture
@@ -421,7 +421,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testDistinctHotkeysSurviveDuplicateResolution() {
+    @MainActor func testDistinctHotkeysSurviveDuplicateResolution() {
         withCleanHotkeys(HotkeyManager.HotkeySlot.allCases) {
             let before = HotkeyManager.HotkeySlot.allCases.map { HotkeyManager.readHotkey(for: $0).keyCode }
             HotkeyManager.resolveDuplicateHotkeys()
@@ -433,7 +433,7 @@ final class HotkeyManagerTests: XCTestCase {
     /// Uses real Carbon registration: a chord the app holds can't be registered
     /// again in the same process, so a second registration attempt tells us
     /// whether HotkeyManager currently holds it.
-    func testSuspendReleasesHotkeysAndResumeTakesThemBack() {
+    @MainActor func testSuspendReleasesHotkeysAndResumeTakesThemBack() {
         let slot = HotkeyManager.HotkeySlot.captureLastArea
         let key = UInt32(kVK_F19), mods = UInt32(cmdKey | optionKey | controlKey)
         func chordIsFree() -> Bool {
@@ -456,25 +456,25 @@ final class HotkeyManagerTests: XCTestCase {
         }
     }
 
-    func testModifierSymbolsAreInTheOrderMacOSShowsThem() {
+    @MainActor func testModifierSymbolsAreInTheOrderMacOSShowsThem() {
         let all = HotkeyManager.modifierString(from: UInt32(controlKey | optionKey | shiftKey | cmdKey))
         XCTAssertEqual(all, "\u{2303}\u{2325}\u{21E7}\u{2318}", "macOS renders modifiers as ⌃⌥⇧⌘")
         XCTAssertEqual(HotkeyManager.modifierString(from: 0), "")
     }
 
-    func testFunctionKeysAreRecognized() {
+    @MainActor func testFunctionKeysAreRecognized() {
         XCTAssertTrue(HotkeyManager.isFunctionKey(UInt32(kVK_F1)))
         XCTAssertTrue(HotkeyManager.isFunctionKey(UInt32(kVK_F20)))
         XCTAssertFalse(HotkeyManager.isFunctionKey(UInt32(kVK_ANSI_A)),
                        "a plain letter needs a modifier, so it mustn't be treated like F1")
     }
 
-    func testSpecialKeysGetStableNames() {
+    @MainActor func testSpecialKeysGetStableNames() {
         XCTAssertEqual(HotkeyManager.keyString(from: UInt32(kVK_Space)), "Space")
         XCTAssertEqual(HotkeyManager.keyString(from: UInt32(kVK_F5)), "F5")
     }
 
-    func testEverySlotHasALabelAndADisplayString() {
+    @MainActor func testEverySlotHasALabelAndADisplayString() {
         for slot in HotkeyManager.HotkeySlot.allCases {
             XCTAssertFalse(slot.label.isEmpty, "slot \(slot) has no label")
             XCTAssertFalse(HotkeyManager.displayString(for: slot).isEmpty)

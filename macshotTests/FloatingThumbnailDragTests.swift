@@ -3,10 +3,9 @@ import XCTest
 
 /// Regression tests for dragging and dismissing a floating thumbnail when the
 /// pointer starts on one of its overlaid action buttons (Copy, Save, Edit, etc.).
-@MainActor
-final class FloatingThumbnailDragTests: XCTestCase {
+nonisolated final class FloatingThumbnailDragTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeMouseEvent(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+    @MainActor private func makeMouseEvent(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
         try XCTUnwrap(NSEvent.mouseEvent(
             with: type,
             location: point,
@@ -20,7 +19,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         ))
     }
 
-    private func makeHoveredThumbnail(dismissesTowardLeft: Bool = true) throws -> ThumbnailView {
+    @MainActor private func makeHoveredThumbnail(dismissesTowardLeft: Bool = true) throws -> ThumbnailView {
         let size = NSSize(width: 240, height: 160)
         let img = ImageProbe.quadrantImage(width: Int(size.width), height: Int(size.height))
         let view = ThumbnailView(image: img, thumbSize: size)
@@ -65,7 +64,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         return view
     }
 
-    func testDragOutFromCopySaveAndEditButtonsStartsFileDragWithoutTriggeringButton() throws {
+    @MainActor func testDragOutFromCopySaveAndEditButtonsStartsFileDragWithoutTriggeringButton() throws {
         let view = try makeHoveredThumbnail(dismissesTowardLeft: true)
         var dragStarts = 0
         var copyClicks = 0
@@ -92,7 +91,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         XCTAssertEqual(editClicks, 0)
     }
 
-    func testEdgewardDragFromButtonStartsDismissWithoutTriggeringButton() throws {
+    @MainActor func testEdgewardDragFromButtonStartsDismissWithoutTriggeringButton() throws {
         let view = try makeHoveredThumbnail(dismissesTowardLeft: true)
         var dismissStarted = 0
         var dismissEnded = 0
@@ -117,7 +116,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         XCTAssertEqual(copyClicks, 0)
     }
 
-    func testNormalClickWithSlightJitterStillTriggersButton() throws {
+    @MainActor func testNormalClickWithSlightJitterStillTriggersButton() throws {
         let view = try makeHoveredThumbnail(dismissesTowardLeft: true)
         var dragStarts = 0
         var dismissStarts = 0
@@ -147,7 +146,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         XCTAssertEqual(editClicks, 1)
     }
 
-    func testReleasingOutsidePressedButtonCancelsClickInsteadOfFiringBodyClick() throws {
+    @MainActor func testReleasingOutsidePressedButtonCancelsClickInsteadOfFiringBodyClick() throws {
         let view = try makeHoveredThumbnail(dismissesTowardLeft: true)
         var copyClicks = 0
         var bodyClicks = 0
@@ -168,7 +167,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         XCTAssertEqual(bodyClicks, 0)
     }
 
-    func testBodyClickOutsideButtonsStillFiresOnBodyClick() throws {
+    @MainActor func testBodyClickOutsideButtonsStillFiresOnBodyClick() throws {
         let view = try makeHoveredThumbnail(dismissesTowardLeft: true)
         var bodyClicks = 0
         view.onBodyClick = { bodyClicks += 1 }
@@ -181,7 +180,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         XCTAssertEqual(bodyClicks, 1)
     }
 
-    func testReverseTrackpadSwipeCanCancelDismissalOnEitherEdge() throws {
+    @MainActor func testReverseTrackpadSwipeCanCancelDismissalOnEitherEdge() throws {
         for left in [false, true] {
             let view = try makeHoveredThumbnail(dismissesTowardLeft: left)
             var offsets: [CGFloat] = []
@@ -200,7 +199,7 @@ final class FloatingThumbnailDragTests: XCTestCase {
         }
     }
 
-    func testPartialReversalAndSecondPushPreserveNetSwipeDistance() throws {
+    @MainActor func testPartialReversalAndSecondPushPreserveNetSwipeDistance() throws {
         for left in [false, true] {
             let view = try makeHoveredThumbnail(dismissesTowardLeft: left)
             var ends: [CGFloat] = []

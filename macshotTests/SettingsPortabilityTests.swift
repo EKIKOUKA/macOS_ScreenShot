@@ -3,11 +3,11 @@ import XCTest
 /// Exported settings files get shared, attached to bug reports and synced
 /// between machines. The export filter is therefore a security boundary: it has
 /// to fail closed for anything that looks like a credential.
-final class SettingsPortabilityTests: XCTestCase {
+nonisolated final class SettingsPortabilityTests: MainActorTestCase, @unchecked Sendable {
 
     // MARK: - Secrets never leave the machine
 
-    func testKnownCredentialKeysAreNeverPortable() {
+    @MainActor func testKnownCredentialKeysAreNeverPortable() {
         let credentials = [
             "imgbbAPIKey", "googleDriveRefreshToken", "googleDriveAccessToken",
             "s3AccessKey", "s3SecretKey", "s3Bucket", "s3Endpoint", "s3Region",
@@ -19,13 +19,13 @@ final class SettingsPortabilityTests: XCTestCase {
         }
     }
 
-    func testSecretDetectionIsCaseInsensitiveAndSubstringBased() {
+    @MainActor func testSecretDetectionIsCaseInsensitiveAndSubstringBased() {
         for key in ["myAPIKey", "MYAPIKEY", "providerToken", "TOKEN_store", "xSecrety", "oauthPassword"] {
             XCTAssertTrue(SettingsPortability.looksSecret(key), "`\(key)` should read as a secret")
         }
     }
 
-    func testAFutureProvidersCredentialIsExcludedByName() {
+    @MainActor func testAFutureProvidersCredentialIsExcludedByName() {
         // The point of the substring rule: a provider added later is covered
         // without anyone remembering to update an exclusion list.
         for key in ["dropboxApiKey", "azureSecret", "newProviderAccessToken", "somethingPassword"] {
@@ -33,7 +33,7 @@ final class SettingsPortabilityTests: XCTestCase {
         }
     }
 
-    func testSecretsWinOverTheForcedIncludeList() {
+    @MainActor func testSecretsWinOverTheForcedIncludeList() {
         for key in SettingsPortability.forcedIncludeKeys {
             XCTAssertFalse(SettingsPortability.looksSecret(key),
                            "`\(key)` is force-included, so it must not be secret-shaped")
@@ -44,20 +44,20 @@ final class SettingsPortabilityTests: XCTestCase {
 
     // MARK: - Machine-specific state stays behind
 
-    func testMachineSpecificKeysAreNotPortable() {
+    @MainActor func testMachineSpecificKeysAreNotPortable() {
         for key in SettingsPortability.excludedKeys {
             XCTAssertFalse(SettingsPortability.isPortable(key), "`\(key)` is machine-specific and must not transfer")
         }
     }
 
-    func testUploadHistoryAndAccountEmailStayLocal() {
+    @MainActor func testUploadHistoryAndAccountEmailStayLocal() {
         XCTAssertFalse(SettingsPortability.isPortable("imgbbUploads"), "upload history includes delete URLs")
         XCTAssertFalse(SettingsPortability.isPortable("gdriveUserEmail"), "account email is PII")
     }
 
     // MARK: - System keys are filtered out
 
-    func testSystemInjectedKeysAreNotPortable() {
+    @MainActor func testSystemInjectedKeysAreNotPortable() {
         let systemKeys = [
             "NSWindowFrame main", "AppleLanguages", "com.apple.trackpad.scrolling",
             "kCIEnableCoreImage", "_internalThing", "AKLastIDMSEnvironment",
@@ -68,14 +68,14 @@ final class SettingsPortabilityTests: XCTestCase {
         }
     }
 
-    func testScreamingSnakeCaseIsNotAppAuthored() {
+    @MainActor func testScreamingSnakeCaseIsNotAppAuthored() {
         XCTAssertFalse(SettingsPortability.looksAppAuthored("METAL_DEVICE_WRAPPER_TYPE"))
         XCTAssertFalse(SettingsPortability.looksAppAuthored("SOME_OTHER_ENV"))
         XCTAssertTrue(SettingsPortability.looksAppAuthored("beautify_enabled"),
                       "a lowercase key with an underscore is still app-authored")
     }
 
-    func testKeysStartingWithACapitalAreNotAppAuthored() {
+    @MainActor func testKeysStartingWithACapitalAreNotAppAuthored() {
         XCTAssertFalse(SettingsPortability.looksAppAuthored("Country"))
         XCTAssertFalse(SettingsPortability.looksAppAuthored("WindowState"))
         XCTAssertFalse(SettingsPortability.looksAppAuthored(""))
@@ -84,7 +84,7 @@ final class SettingsPortabilityTests: XCTestCase {
 
     // MARK: - Real settings do transfer
 
-    func testEverydaySettingsArePortable() {
+    @MainActor func testEverydaySettingsArePortable() {
         let settings = [
             "imageFormat", "imageQuality", "downscaleRetina", "recordingFormat", "recordingFPS",
             "historySize", "enabledTools", "beautifyEnabled", "beautifyStyleIndex",
@@ -97,20 +97,20 @@ final class SettingsPortabilityTests: XCTestCase {
         }
     }
 
-    func testTheSparkleKeyIsForcedThroughDespiteItsShape() {
+    @MainActor func testTheSparkleKeyIsForcedThroughDespiteItsShape() {
         XCTAssertTrue(SettingsPortability.isPortable("SUEnableAutomaticChecks"),
                       "macshot owns this pref even though it isn't lowercase")
     }
 
     // MARK: - Import validation
 
-    func testImportRejectsNonJSON() {
+    @MainActor func testImportRejectsNonJSON() {
         XCTAssertThrowsError(try SettingsPortability.importData(Data("not json".utf8))) { error in
             XCTAssertTrue(error is SettingsPortability.ImportError, "got \(error)")
         }
     }
 
-    func testImportRejectsAFileFromADifferentApp() throws {
+    @MainActor func testImportRejectsAFileFromADifferentApp() throws {
         let json = try JSONSerialization.data(withJSONObject: [
             "type": "some-other-app-settings",
             "schemaVersion": 1,
@@ -119,7 +119,7 @@ final class SettingsPortabilityTests: XCTestCase {
         XCTAssertThrowsError(try SettingsPortability.importData(json))
     }
 
-    func testImportRejectsANewerSchema() throws {
+    @MainActor func testImportRejectsANewerSchema() throws {
         let json = try JSONSerialization.data(withJSONObject: [
             "type": SettingsPortability.fileType,
             "schemaVersion": SettingsPortability.schemaVersion + 1,
@@ -129,7 +129,7 @@ final class SettingsPortabilityTests: XCTestCase {
                              "a file from a newer macshot must be refused, not half-applied")
     }
 
-    func testImportRejectsAFileWithNoSettings() throws {
+    @MainActor func testImportRejectsAFileWithNoSettings() throws {
         let json = try JSONSerialization.data(withJSONObject: [
             "type": SettingsPortability.fileType,
             "schemaVersion": SettingsPortability.schemaVersion,
@@ -137,7 +137,7 @@ final class SettingsPortabilityTests: XCTestCase {
         XCTAssertThrowsError(try SettingsPortability.importData(json))
     }
 
-    func testImportErrorsAllDescribeThemselves() {
+    @MainActor func testImportErrorsAllDescribeThemselves() {
         let errors: [SettingsPortability.ImportError] = [
             .notJSON, .wrongFileType, .newerSchema(found: 9), .missingSettings,
         ]
@@ -148,7 +148,7 @@ final class SettingsPortabilityTests: XCTestCase {
 
     // MARK: - Export
 
-    func testExportContainsOnlyPortableKeys() throws {
+    @MainActor func testExportContainsOnlyPortableKeys() throws {
         let result = try SettingsPortability.exportData()
         let object = try JSONSerialization.jsonObject(with: result.data) as? [String: Any]
         let settings = try XCTUnwrap(object?["settings"] as? [String: Any])
@@ -157,21 +157,21 @@ final class SettingsPortabilityTests: XCTestCase {
         }
     }
 
-    func testExportIsTaggedSoItCanBeRecognized() throws {
+    @MainActor func testExportIsTaggedSoItCanBeRecognized() throws {
         let result = try SettingsPortability.exportData()
         let object = try JSONSerialization.jsonObject(with: result.data) as? [String: Any]
         XCTAssertEqual(object?["type"] as? String, SettingsPortability.fileType)
         XCTAssertEqual(object?["schemaVersion"] as? Int, SettingsPortability.schemaVersion)
     }
 
-    func testSuggestedFilenameIsAValidJSONName() {
+    @MainActor func testSuggestedFilenameIsAValidJSONName() {
         let name = SettingsPortability.suggestedExportFilename()
         XCTAssertTrue(name.hasSuffix(".json"))
         XCTAssertFalse(name.contains("/"))
         XCTAssertFalse(name.contains(":"))
     }
 
-    func testExportedSecretKeysAreAbsentEvenWhenSet() throws {
+    @MainActor func testExportedSecretKeysAreAbsentEvenWhenSet() throws {
         try withDefaults([
             "imgbbAPIKey": "secret-value-1234",
             "s3SecretKey": "another-secret",

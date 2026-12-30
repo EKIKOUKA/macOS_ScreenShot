@@ -1,22 +1,21 @@
 import AVFoundation
 import XCTest
 
-@MainActor
-final class VideoSourceSnapshotTests: XCTestCase {
-    private var directory: URL!
-    private let cleanup = DispatchQueue(label: "macshot.tests.source-cleanup")
+nonisolated final class VideoSourceSnapshotTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor private let cleanup = DispatchQueue(label: "macshot.tests.source-cleanup")
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         cleanup.sync {}
         try FileManager.default.removeItem(at: directory)
     }
 
-    func testCloneAndFallbackRemainUnchangedAfterInPlaceAndAtomicSourceReplacement() throws {
+    @MainActor func testCloneAndFallbackRemainUnchangedAfterInPlaceAndAtomicSourceReplacement() throws {
         for clone in [true, false] {
             let source = directory.appendingPathComponent(UUID().uuidString + ".mp4")
             let bytes = Data(repeating: 0x61, count: 3 * 1024 * 1024 + 17)
@@ -36,7 +35,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         }
     }
 
-    func testReadLeaseOutlivesEditorAndPreservesThePublishedTemporaryInput() throws {
+    @MainActor func testReadLeaseOutlivesEditorAndPreservesThePublishedTemporaryInput() throws {
         let source = directory.appendingPathComponent("disposable.mp4")
         try Data("old source".utf8).write(to: source)
         var snapshot: VideoSourceSnapshot? = try VideoSourceSnapshot.prepare(url: source, deleteOnClose: true,
@@ -56,7 +55,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), Data("published file".utf8))
     }
 
-    func testFailedOrCancelledPreparationRetainsInputAndRemovesWorkingDirectory() throws {
+    @MainActor func testFailedOrCancelledPreparationRetainsInputAndRemovesWorkingDirectory() throws {
         let source = directory.appendingPathComponent("input.mp4")
         let original = Data(repeating: 0x62, count: 3 * 1024 * 1024)
         try original.write(to: source)
@@ -72,7 +71,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 
-    func testOverwritingDurableTakeRetainsItsOriginalBytesAfterEditorClose() throws {
+    @MainActor func testOverwritingDurableTakeRetainsItsOriginalBytesAfterEditorClose() throws {
         let recordingRoot = directory.appendingPathComponent("Recordings")
         let take = try RecordingSessionStore(filename: "Take", root: recordingRoot)
         let bytes = Data("durable original".utf8)
@@ -91,7 +90,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: take.mediaURL), Data("edited replacement".utf8))
     }
 
-    func testOpeningThroughALinkStillKeepsRecordingBackupInTheDurableSession() throws {
+    @MainActor func testOpeningThroughALinkStillKeepsRecordingBackupInTheDurableSession() throws {
         let recordingRoot = directory.appendingPathComponent("Recordings")
         let take = try RecordingSessionStore(filename: "Take", root: recordingRoot)
         let original = Data("original recording".utf8)
@@ -112,7 +111,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: backup), original)
     }
 
-    func testTwoOpenSourcesCanExportLaterEditsAfterReplacingTheirPublicInput() async throws {
+    @MainActor func testTwoOpenSourcesCanExportLaterEditsAfterReplacingTheirPublicInput() async throws {
         let publicURL = try await RecordingMediaFixture.mixedMovie(in: directory)
         let first = try VideoSourceSnapshot.prepare(url: publicURL, deleteOnClose: false,
             workspaceRoot: directory.appendingPathComponent("one"), cleanupQueue: cleanup)
@@ -151,7 +150,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: second.mediaURL), original)
     }
 
-    func testAssetKeepsWorkingFileAfterEditorAndPreparedSourceAreReleased() async throws {
+    @MainActor func testAssetKeepsWorkingFileAfterEditorAndPreparedSourceAreReleased() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         var snapshot: VideoSourceSnapshot? = try VideoSourceSnapshot.prepare(url: source, deleteOnClose: false,
             workspaceRoot: directory.appendingPathComponent("working"), cleanupQueue: cleanup)
@@ -169,7 +168,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
 
-    func testAbandonedCopySweepSkipsActiveReadersAndFreshDirectories() throws {
+    @MainActor func testAbandonedCopySweepSkipsActiveReadersAndFreshDirectories() throws {
         let source = directory.appendingPathComponent("input.mp4")
         try Data("input".utf8).write(to: source)
         let root = directory.appendingPathComponent("working")
@@ -194,7 +193,7 @@ final class VideoSourceSnapshotTests: XCTestCase {
         withExtendedLifetime(snapshot) {}
     }
 
-    func testCancellingMetadataLoadDoesNotWaitForTheMediaProvider() async throws {
+    @MainActor func testCancellingMetadataLoadDoesNotWaitForTheMediaProvider() async throws {
         let entered = expectation(description: "Asset reader requested bytes")
         let finished = expectation(description: "Metadata task finished")
         let loader = StalledVideoResourceLoader(entered: entered)

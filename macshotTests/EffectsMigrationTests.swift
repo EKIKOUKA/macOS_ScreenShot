@@ -3,21 +3,21 @@ import XCTest
 /// Users who tried the Vivid effect in an old build kept getting
 /// over-saturated screenshots forever, because the preset stayed persisted
 /// across updates and nothing in the UI made that obvious (issue #345).
-final class EffectsMigrationTests: XCTestCase {
+nonisolated final class EffectsMigrationTests: MainActorTestCase, @unchecked Sendable {
 
-    private var defaults: UserDefaults!
-    private var suiteName: String!
+    @MainActor private var defaults: UserDefaults!
+    @MainActor private var suiteName: String!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         suiteName = "macshot-effects-migration-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
-    private func writeLegacyVividState() {
+    @MainActor private func writeLegacyVividState() {
         defaults.set(ImageEffectPreset.vivid.rawValue, forKey: "effectsPreset")
         defaults.set(0.0, forKey: "effectsBrightness")
         defaults.set(EffectsMigration.legacyVividContrast, forKey: "effectsContrast")
@@ -25,11 +25,11 @@ final class EffectsMigrationTests: XCTestCase {
         defaults.set(0.0, forKey: "effectsSharpness")
     }
 
-    private var storedPreset: Int? {
+    @MainActor private var storedPreset: Int? {
         defaults.object(forKey: "effectsPreset") as? Int
     }
 
-    func testLegacyVividStateIsCleared() {
+    @MainActor func testLegacyVividStateIsCleared() {
         writeLegacyVividState()
         XCTAssertTrue(EffectsMigration.runIfNeeded(defaults: defaults))
         XCTAssertNil(storedPreset, "the stuck Vivid preset must be cleared")
@@ -37,7 +37,7 @@ final class EffectsMigrationTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "effectsSaturation"))
     }
 
-    func testVividChosenInACurrentBuildIsLeftAlone() {
+    @MainActor func testVividChosenInACurrentBuildIsLeftAlone() {
         // Today's build writes neutral sliders alongside the preset, so this
         // is a deliberate choice, not legacy leakage.
         defaults.set(ImageEffectPreset.vivid.rawValue, forKey: "effectsPreset")
@@ -49,7 +49,7 @@ final class EffectsMigrationTests: XCTestCase {
                        "a user who picked Vivid on purpose keeps it")
     }
 
-    func testOtherPresetsAreNeverTouched() {
+    @MainActor func testOtherPresetsAreNeverTouched() {
         for preset in ImageEffectPreset.allCases where preset != .vivid {
             defaults.removeObject(forKey: EffectsMigration.migrationKey)
             defaults.set(preset.rawValue, forKey: "effectsPreset")
@@ -61,12 +61,12 @@ final class EffectsMigrationTests: XCTestCase {
         }
     }
 
-    func testAnUntouchedInstallIsUnaffected() {
+    @MainActor func testAnUntouchedInstallIsUnaffected() {
         XCTAssertFalse(EffectsMigration.runIfNeeded(defaults: defaults))
         XCTAssertNil(storedPreset)
     }
 
-    func testTheMigrationRunsOnlyOnce() {
+    @MainActor func testTheMigrationRunsOnlyOnce() {
         writeLegacyVividState()
         XCTAssertTrue(EffectsMigration.runIfNeeded(defaults: defaults))
 
@@ -79,13 +79,13 @@ final class EffectsMigrationTests: XCTestCase {
         XCTAssertEqual(storedPreset, ImageEffectPreset.vivid.rawValue)
     }
 
-    func testTheMigrationIsRecordedEvenWhenThereIsNothingToClear() {
+    @MainActor func testTheMigrationIsRecordedEvenWhenThereIsNothingToClear() {
         XCTAssertFalse(EffectsMigration.runIfNeeded(defaults: defaults))
         XCTAssertTrue(defaults.bool(forKey: EffectsMigration.migrationKey),
                       "an install with no legacy state shouldn't re-check on every launch")
     }
 
-    func testDetectionIgnoresAPartiallyWrittenState() {
+    @MainActor func testDetectionIgnoresAPartiallyWrittenState() {
         defaults.set(ImageEffectPreset.vivid.rawValue, forKey: "effectsPreset")
         defaults.set(EffectsMigration.legacyVividContrast, forKey: "effectsContrast")
         // No saturation stored at all.
@@ -94,13 +94,13 @@ final class EffectsMigrationTests: XCTestCase {
 
     // MARK: - The effect itself
 
-    func testAnIdentityConfigLeavesTheImageAlone() {
+    @MainActor func testAnIdentityConfigLeavesTheImageAlone() {
         let image = ImageProbe.quadrantImage(width: 20, height: 20)
         let result = ImageEffects.apply(to: image, config: ImageEffectsConfig())
         XCTAssertTrue(result === image, "no effect should mean no re-encode")
     }
 
-    func testVividChangesMidGreyTheWayUsersNoticed() throws {
+    @MainActor func testVividChangesMidGreyTheWayUsersNoticed() throws {
         // The complaint in #345 is crushed greys, so measure one.
         let grey = ImageProbe.solidImage(width: 20, height: 20,
                                          color: CGColor(srgbRed: 0.45, green: 0.45, blue: 0.45, alpha: 1))
@@ -114,7 +114,7 @@ final class EffectsMigrationTests: XCTestCase {
                           "Vivid's contrast boost should darken a mid grey — it was applied to every capture")
     }
 
-    func testVividIgnoresLeftoverSliderValues() {
+    @MainActor func testVividIgnoresLeftoverSliderValues() {
         // Vivid applies its own boost; stale slider values must not stack on top.
         let image = ImageProbe.solidImage(width: 20, height: 20,
                                           color: CGColor(srgbRed: 0.45, green: 0.5, blue: 0.55, alpha: 1))

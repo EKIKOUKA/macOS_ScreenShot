@@ -5,25 +5,24 @@ import XCTest
 /// contain. They don't check exact values — they check that nothing traps,
 /// hangs, or loses data, which is what actually breaks in the field when an
 /// annotation lands somewhere unusual.
-@MainActor
-final class RobustnessFuzzTests: XCTestCase {
+nonisolated final class RobustnessFuzzTests: MainActorTestCase, @unchecked Sendable {
 
     /// Fixed seed: a failure has to be reproducible from the test name alone.
-    private var random = SeededGenerator(seed: 0xC0FFEE_D15_0DED)
+    @MainActor private var random = SeededGenerator(seed: 0xC0FFEE_D15_0DED)
 
-    override func setUp() {
-        super.setUp()
+    @MainActor override func setUpOnMainActor() {
+        super.setUpOnMainActor()
         random = SeededGenerator(seed: 0xC0FFEE_D15_0DED)
     }
 
     // MARK: - Random annotation
 
-    private func randomPoint(spread: CGFloat = 2000) -> NSPoint {
+    @MainActor private func randomPoint(spread: CGFloat = 2000) -> NSPoint {
         NSPoint(x: CGFloat.random(in: -spread...spread, using: &random),
                 y: CGFloat.random(in: -spread...spread, using: &random))
     }
 
-    private func randomAnnotation() -> Annotation {
+    @MainActor private func randomAnnotation() -> Annotation {
         let tool = AnnotationTool.allCases.randomElement(using: &random) ?? .pencil
         let ann = Annotation(
             tool: tool,
@@ -63,7 +62,7 @@ final class RobustnessFuzzTests: XCTestCase {
         return ann
     }
 
-    private func randomText() -> String {
+    @MainActor private func randomText() -> String {
         let pieces = ["hello", "", "🎉👨‍👩‍👧‍👦", "line1\nline2", "\t tabbed", "العربية", "日本語",
                       String(repeating: "x", count: Int.random(in: 0...500, using: &random)),
                       "\"quoted\"", "back\\slash", "null\0byte"]
@@ -72,7 +71,7 @@ final class RobustnessFuzzTests: XCTestCase {
 
     // MARK: - Passes
 
-    func testRandomAnnotationsSurviveASaveAndReload() throws {
+    @MainActor func testRandomAnnotationsSurviveASaveAndReload() throws {
         for iteration in 0..<300 {
             let original = randomAnnotation()
             guard let data = AnnotationSerializer.encode([original]) else {
@@ -91,7 +90,7 @@ final class RobustnessFuzzTests: XCTestCase {
         }
     }
 
-    func testRandomAnnotationsCloneFaithfully() {
+    @MainActor func testRandomAnnotationsCloneFaithfully() {
         for iteration in 0..<300 {
             let original = randomAnnotation()
             let copy = original.clone()
@@ -105,7 +104,7 @@ final class RobustnessFuzzTests: XCTestCase {
         }
     }
 
-    func testRandomAnnotationsDrawWithoutTrapping() {
+    @MainActor func testRandomAnnotationsDrawWithoutTrapping() {
         let view = OverlayView()
         view.frame = NSRect(x: 0, y: 0, width: 240, height: 180)
         view.screenshotImage = ImageProbe.quadrantImage(width: 240, height: 180)
@@ -117,7 +116,7 @@ final class RobustnessFuzzTests: XCTestCase {
         }
     }
 
-    func testRandomAnnotationsHitTestAndMoveWithoutTrapping() {
+    @MainActor func testRandomAnnotationsHitTestAndMoveWithoutTrapping() {
         for _ in 0..<500 {
             let ann = randomAnnotation()
             _ = ann.hitTest(point: randomPoint())
@@ -127,7 +126,7 @@ final class RobustnessFuzzTests: XCTestCase {
         }
     }
 
-    func testRandomFilenameTemplatesAlwaysProduceAUsableName() {
+    @MainActor func testRandomFilenameTemplatesAlwaysProduceAUsableName() {
         let fragments = ["{date}", "{time}", "{window}", "{index}", "{random}", "{unix}", "{nope}",
                          "/", ":", "..", "\0", "\n", "  ", "🎉", "a", String(repeating: "z", count: 300)]
         for _ in 0..<500 {
@@ -147,7 +146,7 @@ final class RobustnessFuzzTests: XCTestCase {
         }
     }
 
-    func testRandomTextIsNeverMisreadAsACredential() {
+    @MainActor func testRandomTextIsNeverMisreadAsACredential() {
         // Guard against a pattern so loose that ordinary words get covered.
         let words = ["report", "screenshot", "version", "2026", "hello world", "Chapter 3",
                      "Total: 42", "v4.2.1", "step 1 of 3", "€19.99"]
@@ -160,7 +159,7 @@ final class RobustnessFuzzTests: XCTestCase {
         }
     }
 
-    func testRandomJSONDoesNotCrashTheAnnotationDecoder() {
+    @MainActor func testRandomJSONDoesNotCrashTheAnnotationDecoder() {
         let fragments = ["{}", "[]", "null", "\"tool\"", "{\"tool\":0}", "{\"tool\":\"x\"}",
                          "{\"points\":[[1]]}", "{\"colorRGBA\":[]}", "1e400", "-0", "\u{FFFD}"]
         for _ in 0..<500 {
@@ -172,7 +171,7 @@ final class RobustnessFuzzTests: XCTestCase {
         }
     }
 
-    func testRandomHistoryIndexRowsDecodeOrAreSkipped() {
+    @MainActor func testRandomHistoryIndexRowsDecodeOrAreSkipped() {
         let fragments = ["{\"id\":\"00000000-0000-0000-0000-000000000001\"}", "{}", "null", "[]", "{\"id\":123}",
                          "{\"id\":\"00000000-0000-0000-0000-000000000002\",\"pixelWidth\":\"wide\"}", "\"string\""]
         for _ in 0..<300 {

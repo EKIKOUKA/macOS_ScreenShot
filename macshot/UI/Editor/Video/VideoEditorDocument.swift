@@ -373,7 +373,7 @@ final class VideoEditorDocument {
         }
     }
 
-    deinit {
+    isolated deinit {
         trackTask?.cancel()
         trackWorker?.cancel()
         if let terminationObserver { NotificationCenter.default.removeObserver(terminationObserver) }

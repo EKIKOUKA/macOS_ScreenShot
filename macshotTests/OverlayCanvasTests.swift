@@ -5,17 +5,16 @@ import XCTest
 /// and draws fine without a window, so the coordinate rules and the undo stack
 /// — the two things that quietly corrupt a capture when they're wrong — can be
 /// tested directly.
-@MainActor
-final class OverlayCanvasTests: XCTestCase {
+nonisolated final class OverlayCanvasTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeOverlay(width: CGFloat = 400, height: CGFloat = 300) -> OverlayView {
+    @MainActor private func makeOverlay(width: CGFloat = 400, height: CGFloat = 300) -> OverlayView {
         let view = OverlayView()
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         view.screenshotImage = ImageProbe.quadrantImage(width: Int(width), height: Int(height))
         return view
     }
 
-    private func annotation(_ tool: AnnotationTool = .rectangle,
+    @MainActor private func annotation(_ tool: AnnotationTool = .rectangle,
                             from start: NSPoint = NSPoint(x: 10, y: 10),
                             to end: NSPoint = NSPoint(x: 100, y: 80)) -> Annotation {
         Annotation(tool: tool, startPoint: start, endPoint: end, color: .red, strokeWidth: 3)
@@ -23,21 +22,21 @@ final class OverlayCanvasTests: XCTestCase {
 
     // MARK: - Coordinate rules
 
-    func testCaptureDrawRectIsTheWholeViewInOverlayMode() {
+    @MainActor func testCaptureDrawRectIsTheWholeViewInOverlayMode() {
         let view = makeOverlay()
         XCTAssertFalse(view.isEditorMode)
         XCTAssertEqual(view.captureDrawRect, view.bounds,
                        "the overlay draws the screenshot across the whole screen")
     }
 
-    func testCanvasAndViewCoordinatesAgreeAtDefaultZoom() {
+    @MainActor func testCanvasAndViewCoordinatesAgreeAtDefaultZoom() {
         let view = makeOverlay()
         let point = NSPoint(x: 123.5, y: 67.25)
         XCTAssertEqual(view.viewToCanvas(point), point)
         XCTAssertEqual(view.canvasToView(point), point)
     }
 
-    func testCoordinateConversionRoundTripsWhileZoomed() {
+    @MainActor func testCoordinateConversionRoundTripsWhileZoomed() {
         let view = makeOverlay()
         view.zoomLevel = 2.5
         view.zoomAnchorCanvas = NSPoint(x: 120, y: 90)
@@ -51,7 +50,7 @@ final class OverlayCanvasTests: XCTestCase {
         }
     }
 
-    func testTheZoomAnchorStaysPutWhileZooming() {
+    @MainActor func testTheZoomAnchorStaysPutWhileZooming() {
         let view = makeOverlay()
         let anchorCanvas = NSPoint(x: 50, y: 60)
         let anchorView = NSPoint(x: 150, y: 160)
@@ -66,7 +65,7 @@ final class OverlayCanvasTests: XCTestCase {
         }
     }
 
-    func testZoomingScalesDistancesFromTheAnchor() {
+    @MainActor func testZoomingScalesDistancesFromTheAnchor() {
         let view = makeOverlay()
         view.zoomAnchorCanvas = NSPoint(x: 100, y: 100)
         view.zoomAnchorView = NSPoint(x: 100, y: 100)
@@ -76,7 +75,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(mapped.x, 200, accuracy: 0.0001, "50pt from the anchor should land 100pt away at 2x")
     }
 
-    func testClearingTheZoomAnchorsReturnsToIdentity() {
+    @MainActor func testClearingTheZoomAnchorsReturnsToIdentity() {
         let view = makeOverlay()
         view.zoomLevel = 3
         view.zoomAnchorCanvas = NSPoint(x: 10, y: 20)
@@ -93,13 +92,13 @@ final class OverlayCanvasTests: XCTestCase {
 
     // MARK: - Composited output
 
-    func testCompositedImageMatchesTheCaptureRectNotTheViewBounds() throws {
+    @MainActor func testCompositedImageMatchesTheCaptureRectNotTheViewBounds() throws {
         let view = makeOverlay(width: 420, height: 260)
         let image = try XCTUnwrap(view.compositedImage())
         XCTAssertEqual(image.size, view.captureDrawRect.size)
     }
 
-    func testCompositedImageIncludesAnnotations() throws {
+    @MainActor func testCompositedImageIncludesAnnotations() throws {
         let view = makeOverlay(width: 200, height: 200)
         let before = try XCTUnwrap(view.compositedImage())
 
@@ -113,7 +112,7 @@ final class OverlayCanvasTests: XCTestCase {
                           "an annotation covering the whole capture has to change the output")
     }
 
-    func testCompositedImageIsStableWhenNothingChanges() throws {
+    @MainActor func testCompositedImageIsStableWhenNothingChanges() throws {
         let view = makeOverlay(width: 120, height: 90)
         view.annotations.append(annotation(.arrow))
         let first = try XCTUnwrap(view.compositedImage())
@@ -123,7 +122,7 @@ final class OverlayCanvasTests: XCTestCase {
 
     // MARK: - Undo / redo
 
-    func testSavedUndoIdentitySurvivesRedoButNotADifferentEditAtTheSameDepth() {
+    @MainActor func testSavedUndoIdentitySurvivesRedoButNotADifferentEditAtTheSameDepth() {
         let view = makeOverlay()
         let first = annotation(.arrow)
         view.annotations.append(first)
@@ -146,7 +145,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(view.undoStateIdentity, branch)
     }
 
-    func testGroupedUndoAndRedoRestoreSavedIdentity() {
+    @MainActor func testGroupedUndoAndRedoRestoreSavedIdentity() {
         let view = makeOverlay()
         let group = UUID()
         let annotations = [annotation(.arrow), annotation(.ellipse)]
@@ -161,7 +160,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(view.undoStateIdentity, saved)
     }
 
-    func testUndoRemovesTheLastAnnotationAndRedoPutsItBack() {
+    @MainActor func testUndoRemovesTheLastAnnotationAndRedoPutsItBack() {
         let view = makeOverlay()
         let ann = annotation()
         view.annotations.append(ann)
@@ -177,7 +176,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertTrue(view.redoStack.isEmpty)
     }
 
-    func testUndoOnAnEmptyStackDoesNothing() {
+    @MainActor func testUndoOnAnEmptyStackDoesNothing() {
         let view = makeOverlay()
         view.undo()
         view.redo()
@@ -186,7 +185,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertTrue(view.redoStack.isEmpty)
     }
 
-    func testUndoRestoresADeletedAnnotationInItsOriginalPlace() {
+    @MainActor func testUndoRestoresADeletedAnnotationInItsOriginalPlace() {
         let view = makeOverlay()
         let first = annotation(.pencil)
         let middle = annotation(.arrow)
@@ -199,7 +198,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertTrue(view.annotations[1] === middle, "z-order matters: it has to come back where it was")
     }
 
-    func testUndoingADeletionAtAStaleIndexDoesNotCrash() {
+    @MainActor func testUndoingADeletionAtAStaleIndexDoesNotCrash() {
         let view = makeOverlay()
         view.annotations = [annotation()]
         view.undoStack.append(.deleted(annotation(.arrow), 99))  // index from a longer list
@@ -208,7 +207,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(view.annotations.count, 2, "a stale index must clamp, not trap")
     }
 
-    func testABatchOfAnnotationsUndoesTogether() {
+    @MainActor func testABatchOfAnnotationsUndoesTogether() {
         // Auto-redact adds one annotation per detected match, all sharing a
         // group id; a single undo has to take the whole batch.
         let view = makeOverlay()
@@ -230,7 +229,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(view.annotations.count, 4, "and come back at once")
     }
 
-    func testAnUngroupedAnnotationIsNotSweptUpByABatchUndo() {
+    @MainActor func testAnUngroupedAnnotationIsNotSweptUpByABatchUndo() {
         let view = makeOverlay()
         let manual = annotation(.arrow)
         let group = UUID()
@@ -245,7 +244,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertTrue(view.annotations.first === manual, "an unrelated annotation must survive")
     }
 
-    func testUndoingAPropertyChangeRestoresTheOldStyle() {
+    @MainActor func testUndoingAPropertyChangeRestoresTheOldStyle() {
         let view = makeOverlay()
         let ann = annotation(.rectangle)
         ann.strokeWidth = 3
@@ -265,7 +264,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(ann.strokeWidth, 12, "redo has to put the new style back")
     }
 
-    func testNumberingCountsBackDownWhenUndone() {
+    @MainActor func testNumberingCountsBackDownWhenUndone() {
         let view = makeOverlay()
         view.numberCounter = 3
         let third = annotation(.number)
@@ -277,7 +276,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(view.numberCounter, 2, "the next badge should reuse the number that was undone")
     }
 
-    func testRepeatedUndoAndRedoConvergeOnTheSameState() {
+    @MainActor func testRepeatedUndoAndRedoConvergeOnTheSameState() {
         let view = makeOverlay()
         let annotations = [annotation(.pencil), annotation(.arrow), annotation(.text)]
         view.annotations = annotations
@@ -291,7 +290,7 @@ final class OverlayCanvasTests: XCTestCase {
         XCTAssertEqual(view.annotations.map(\.tool), annotations.map(\.tool), "order must be preserved")
     }
 
-    func testUndoingAnImageTransformRestoresThePreviousImage() throws {
+    @MainActor func testUndoingAnImageTransformRestoresThePreviousImage() throws {
         let view = makeOverlay(width: 100, height: 100)
         let original = try XCTUnwrap(view.screenshotImage)
         let flipped = ImageProbe.solidImage(width: 60, height: 40)
@@ -308,7 +307,7 @@ final class OverlayCanvasTests: XCTestCase {
 
     // MARK: - Selection
 
-    func testApplySelectionStoresTheRect() {
+    @MainActor func testApplySelectionStoresTheRect() {
         let view = makeOverlay()
         view.applySelection(NSRect(x: 20, y: 30, width: 120, height: 90))
         XCTAssertEqual(view.selectionRect, NSRect(x: 20, y: 30, width: 120, height: 90))
@@ -316,7 +315,7 @@ final class OverlayCanvasTests: XCTestCase {
 
     // MARK: - Drawing every tool
 
-    func testEveryToolDrawsWithoutCrashing() throws {
+    @MainActor func testEveryToolDrawsWithoutCrashing() throws {
         // Annotations draw themselves; a degenerate shape must not trap.
         let view = makeOverlay(width: 200, height: 160)
         let geometries: [(NSPoint, NSPoint)] = [
@@ -340,7 +339,7 @@ final class OverlayCanvasTests: XCTestCase {
         }
     }
 
-    func testAnnotationsWithHugeStrokeWidthsStillRender() throws {
+    @MainActor func testAnnotationsWithHugeStrokeWidthsStillRender() throws {
         let view = makeOverlay(width: 100, height: 100)
         for width in [0, 1, 200, 5000] as [CGFloat] {
             let ann = annotation(.rectangle)

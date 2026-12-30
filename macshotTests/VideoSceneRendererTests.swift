@@ -1,18 +1,18 @@
 import CoreImage
 import XCTest
 
-final class VideoSceneRendererTests: XCTestCase {
-    private let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
-    private let contentSize = CGSize(width: 400, height: 200)
+nonisolated final class VideoSceneRendererTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
+    @MainActor private let contentSize = CGSize(width: 400, height: 200)
 
     /// Red frame with a blue square in its top-left corner.
-    private var content: CIImage {
+    @MainActor private var content: CIImage {
         let red = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: contentSize))
         let blue = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(x: 0, y: 150, width: 50, height: 50))
         return blue.composited(over: red)
     }
 
-    private func layout(padding: Double = 0.1, radius: Double = 0, enabled: Bool = true) -> VideoSceneLayout {
+    @MainActor private func layout(padding: Double = 0.1, radius: Double = 0, enabled: Bool = true) -> VideoSceneLayout {
         var frame = VideoFrameStyle()
         frame.enabled = enabled
         frame.padding = padding
@@ -21,7 +21,7 @@ final class VideoSceneRendererTests: XCTestCase {
                                          frame: frame)!
     }
 
-    private func scene(_ layout: VideoSceneLayout, camera: CameraPath = .empty,
+    @MainActor private func scene(_ layout: VideoSceneLayout, camera: CameraPath = .empty,
                        cursor: VideoCursorLayer? = nil) -> VideoSceneSnapshot {
         let background = layout.drawsBackground
             ? CIImage(color: CIColor(red: 0, green: 1, blue: 0)).cropped(to: CGRect(origin: .zero, size: layout.canvasSize))
@@ -32,7 +32,7 @@ final class VideoSceneRendererTests: XCTestCase {
     }
 
     /// RGBA bytes at a top-left pixel coordinate.
-    private func pixel(_ image: CIImage, _ x: Int, _ yTop: Int) -> [UInt8] {
+    @MainActor private func pixel(_ image: CIImage, _ x: Int, _ yTop: Int) -> [UInt8] {
         let extent = image.extent
         var bytes = [UInt8](repeating: 0, count: 4)
         let y = Int(extent.height) - 1 - yTop
@@ -41,14 +41,14 @@ final class VideoSceneRendererTests: XCTestCase {
         return bytes
     }
 
-    private func assertColor(_ rgba: [UInt8], _ r: UInt8, _ g: UInt8, _ b: UInt8,
+    @MainActor private func assertColor(_ rgba: [UInt8], _ r: UInt8, _ g: UInt8, _ b: UInt8,
                              file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(Int(rgba[0]), Int(r), accuracy: 12, "red", file: file, line: line)
         XCTAssertEqual(Int(rgba[1]), Int(g), accuracy: 12, "green", file: file, line: line)
         XCTAssertEqual(Int(rgba[2]), Int(b), accuracy: 12, "blue", file: file, line: line)
     }
 
-    func testFramePlacesRecordingOverBackground() {
+    @MainActor func testFramePlacesRecordingOverBackground() {
         let layout = layout()
         let image = VideoSceneRenderer.render(content: content, time: 0, scene: scene(layout), censors: [], texts: [])
         XCTAssertEqual(image.extent.size, layout.canvasSize)
@@ -58,7 +58,7 @@ final class VideoSceneRendererTests: XCTestCase {
         assertColor(pixel(image, Int(layout.videoRect.minX) + 5, Int(layout.videoRect.minY) + 5), 0, 0, 255)
     }
 
-    func testRoundedCornersRevealTheBackground() {
+    @MainActor func testRoundedCornersRevealTheBackground() {
         let layout = layout(radius: 400)
         XCTAssertGreaterThan(layout.cornerRadius, 20)
         let image = VideoSceneRenderer.render(content: content, time: 0, scene: scene(layout), censors: [], texts: [])
@@ -66,7 +66,7 @@ final class VideoSceneRendererTests: XCTestCase {
         assertColor(pixel(image, Int(layout.videoRect.midX), Int(layout.videoRect.maxY) - 2), 255, 0, 0)
     }
 
-    func testCameraZoomFillsTheOutputWithTheRecording() {
+    @MainActor func testCameraZoomFillsTheOutputWithTheRecording() {
         let layout = layout(padding: 0.05)
         let path = CameraPathBuilder.build(zooms: [.init(start: 0, end: 10, level: 3, center: CGPoint(x: 0.5, y: 0.5),
                                                          follows: false, rampIn: 0, rampOut: 0)],
@@ -78,7 +78,7 @@ final class VideoSceneRendererTests: XCTestCase {
         }
     }
 
-    func testCameraMotionBlurPreservesBrightness() {
+    @MainActor func testCameraMotionBlurPreservesBrightness() {
         let layout = layout(enabled: false)
         let solid = CIImage(color: CIColor(red: 0.8, green: 0.4, blue: 0.2)).cropped(to: CGRect(origin: .zero, size: contentSize))
         // Two zooms far apart: the connected pan between them moves fast.
@@ -93,7 +93,7 @@ final class VideoSceneRendererTests: XCTestCase {
         assertColor(pixel(image, 200, 100), 204, 102, 51)
     }
 
-    func testCensorObscuresContentAnchoredRect() throws {
+    @MainActor func testCensorObscuresContentAnchoredRect() throws {
         let layout = layout(enabled: false)
         let segment = VideoCensorSegment(startTime: 0, endTime: 5, rect: CGRect(x: 0.5, y: 0, width: 0.5, height: 1),
                                          style: .solid)
@@ -103,7 +103,7 @@ final class VideoSceneRendererTests: XCTestCase {
         assertColor(pixel(image, 100, 100), 255, 0, 0)
     }
 
-    func testCursorIsDrawnAtItsHotspotAndHonorsVisibility() {
+    @MainActor func testCursorIsDrawnAtItsHotspotAndHonorsVisibility() {
         let layout = layout(enabled: false)
         let white = CIImage(color: CIColor.white).cropped(to: CGRect(x: 0, y: 0, width: 40, height: 40))
         let sprite = CursorSprite(image: white, hotspot: .zero, size: CGSize(width: 10, height: 10))
@@ -132,7 +132,7 @@ final class VideoSceneRendererTests: XCTestCase {
         assertColor(pixel(hidden, 204, 104), 255, 0, 0)
     }
 
-    func testKeystrokeLabelRendersOnScreen() {
+    @MainActor func testKeystrokeLabelRendersOnScreen() {
         let layout = layout(enabled: false)
         let snapshot = VideoSceneSnapshot(layout: layout, background: nil, foreground: nil, camera: .empty,
                                           cameraMotionBlur: 0, cursor: nil,
@@ -145,7 +145,7 @@ final class VideoSceneRendererTests: XCTestCase {
         XCTAssertLessThan(Int(bottom[0]), 200)
     }
 
-    func testTextCacheReturnsSameImageForSameLabel() {
+    @MainActor func testTextCacheReturnsSameImageForSameLabel() {
         let cache = OverlayTextCache()
         let a = cache.pill(text: "⌘ ⇧ 4", fontSize: 30, maxWidth: 800, light: false, weight: .semibold)
         let b = cache.pill(text: "⌘ ⇧ 4", fontSize: 30, maxWidth: 800, light: false, weight: .semibold)
@@ -156,10 +156,10 @@ final class VideoSceneRendererTests: XCTestCase {
     }
 }
 
-final class VideoIconButtonLayoutTests: XCTestCase {
+nonisolated final class VideoIconButtonLayoutTests: MainActorTestCase, @unchecked Sendable {
     /// Highlights fill `bounds`; if the frame outgrows the constrained size,
     /// neighbouring rail buttons' hover and selection fills overlap.
-    func testIconButtonFrameMatchesItsConstrainedSize() {
+    @MainActor func testIconButtonFrameMatchesItsConstrainedSize() {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.spacing = 6

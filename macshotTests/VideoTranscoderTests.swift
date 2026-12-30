@@ -1,15 +1,15 @@
 import AVFoundation
 import XCTest
 
-final class VideoTranscoderTests: XCTestCase {
-    private var directory: URL!
-    override func setUpWithError() throws {
+nonisolated final class VideoTranscoderTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func request(source: URL, composition: AVVideoComposition? = nil,
+    @MainActor private func request(source: URL, composition: AVVideoComposition? = nil,
                          audio: Bool = true) throws -> VideoTranscoder.Request {
         let asset = AVAsset(url: source)
         return VideoTranscoder.Request(asset: asset,
@@ -22,7 +22,7 @@ final class VideoTranscoderTests: XCTestCase {
             decodedSize: nil, outputTransform: .identity)
     }
 
-    func testNonzeroTrimStartsAtZeroAndDrainsBothAudioTracks() async throws {
+    @MainActor func testNonzeroTrimStartsAtZeroAndDrainsBothAudioTracks() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let request = try request(source: source)
         try await VideoTranscoder.export(request)
@@ -67,7 +67,7 @@ final class VideoTranscoderTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
 
-    func testCompositorUsesSnapshotAndCoversFirstAndLastCensorFrames() async throws {
+    @MainActor func testCompositorUsesSnapshotAndCoversFirstAndLastCensorFrames() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let asset = AVAsset(url: source)
         let track = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
@@ -109,7 +109,7 @@ final class VideoTranscoderTests: XCTestCase {
         XCTAssertEqual(count, 30)
     }
 
-    func testCancelledOrExistingDestinationExportPreservesFiles() async throws {
+    @MainActor func testCancelledOrExistingDestinationExportPreservesFiles() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let request = try request(source: source)
         let bytes = Data("existing destination".utf8)

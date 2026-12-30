@@ -557,13 +557,14 @@ final class VideoTimelineView: NSView {
         }
         let lease = document.source.lease
         let collector = TimelineThumbnailCollector(count: needed)
+        let generatorID = ObjectIdentifier(generator)
         generator.generateCGImagesAsynchronously(forTimes: times) { [weak self] requested, image, _, _, _ in
             withExtendedLifetime(lease) {}
             guard let image else { return }
             let t = requested.seconds
             let batch = collector.add(time: t, image: image)
             DispatchQueue.main.async {
-                guard let self, self.thumbnailGenerator === generator, let batch else { return }
+                guard let self, let current = self.thumbnailGenerator, ObjectIdentifier(current) == generatorID, let batch else { return }
                 self.thumbnails = batch
                 self.needsDisplay = true
             }

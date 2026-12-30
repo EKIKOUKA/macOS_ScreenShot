@@ -1,7 +1,7 @@
 import XCTest
 
-final class CancellableRenderQueueTests: XCTestCase {
-    func testPendingFramesCancelImmediatelyAndCancellationWaitsForRunningFrame() {
+nonisolated final class CancellableRenderQueueTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testPendingFramesCancelImmediatelyAndCancellationWaitsForRunningFrame() {
         let queue = CancellableRenderQueue()
         let started = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
         let cancelled = DispatchSemaphore(value: 0), returned = DispatchSemaphore(value: 0)
@@ -23,7 +23,7 @@ final class CancellableRenderQueueTests: XCTestCase {
         XCTAssertEqual(count.values.1, 1)
     }
 
-    func testConcurrentCancellationFinishesEachRequestExactlyOnce() {
+    @MainActor func testConcurrentCancellationFinishesEachRequestExactlyOnce() {
         let queue = CancellableRenderQueue(), count = CompletionCounts()
         let started = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
         queue.submit(work: {
@@ -41,7 +41,7 @@ final class CancellableRenderQueueTests: XCTestCase {
         XCTAssertEqual(count.values.0 + count.values.1, 501)
     }
 
-    func testNewRequestsWorkAfterCancellationAndFinishCanReenterCancellation() {
+    @MainActor func testNewRequestsWorkAfterCancellationAndFinishCanReenterCancellation() {
         let queue = CancellableRenderQueue(), count = CompletionCounts()
         queue.cancelAll()
         let done = DispatchSemaphore(value: 0)

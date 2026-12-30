@@ -2,8 +2,8 @@ import AudioToolbox
 import CoreMedia
 import XCTest
 
-final class SampleBufferTimingTests: XCTestCase {
-    private func buffer(samples: Int, rate: Int32 = 48_000,
+nonisolated final class SampleBufferTimingTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func buffer(samples: Int, rate: Int32 = 48_000,
                         timings supplied: [CMSampleTimingInfo]? = nil) throws -> CMSampleBuffer {
         var format = AudioStreamBasicDescription(mSampleRate: Double(rate), mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
@@ -35,13 +35,13 @@ final class SampleBufferTimingTests: XCTestCase {
         return try XCTUnwrap(sample)
     }
 
-    private func timing(_ sample: CMSampleBuffer, at index: Int) throws -> CMSampleTimingInfo {
+    @MainActor private func timing(_ sample: CMSampleBuffer, at index: Int) throws -> CMSampleTimingInfo {
         var value = CMSampleTimingInfo()
         XCTAssertEqual(CMSampleBufferGetSampleTimingInfo(sample, at: index, timingInfoOut: &value), noErr)
         return value
     }
 
-    func testRetimingPCMPreservesTheDurationOfEverySampleAndTheWholeBuffer() throws {
+    @MainActor func testRetimingPCMPreservesTheDurationOfEverySampleAndTheWholeBuffer() throws {
         for rate: Int32 in [44_100, 48_000] {
             for count in [1, 512, 1024, 4096] {
                 let source = try buffer(samples: count, rate: rate)
@@ -61,7 +61,7 @@ final class SampleBufferTimingTests: XCTestCase {
         }
     }
 
-    func testIndividualPresentationAndDecodeTimesRetainTheirSpacing() throws {
+    @MainActor func testIndividualPresentationAndDecodeTimesRetainTheirSpacing() throws {
         let duration = CMTime(value: 1, timescale: 48_000)
         let entries = [0, 3, 9].map { value in
             CMSampleTimingInfo(duration: duration,
@@ -80,7 +80,7 @@ final class SampleBufferTimingTests: XCTestCase {
         }
     }
 
-    func testPauseOffsetsInAnEightHourTimelineDoNotAccumulateSampleDurationError() throws {
+    @MainActor func testPauseOffsetsInAnEightHourTimelineDoNotAccumulateSampleDurationError() throws {
         let source = try buffer(samples: 1024)
         let start = CMTime(value: 8 * 60 * 60 * 48_000 + 17, timescale: 48_000)
         var result = try XCTUnwrap(SampleBufferTiming.retimed(source, to: start))
@@ -94,7 +94,7 @@ final class SampleBufferTimingTests: XCTestCase {
         XCTAssertFalse(try timing(result, at: 0).decodeTimeStamp.isValid)
     }
 
-    func testInvalidTimeRequestsAreRejected() throws {
+    @MainActor func testInvalidTimeRequestsAreRejected() throws {
         let source = try buffer(samples: 1024)
         for invalid in [CMTime.invalid, .indefinite, .positiveInfinity, .negativeInfinity] {
             XCTAssertNil(SampleBufferTiming.shifted(source, by: invalid))

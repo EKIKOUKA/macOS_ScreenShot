@@ -2,10 +2,9 @@ import Cocoa
 import XCTest
 
 /// Stamps are rendered from emoji into images that get baked into a capture.
-@MainActor
-final class StampEmojiTests: XCTestCase {
+nonisolated final class StampEmojiTests: MainActorTestCase, @unchecked Sendable {
 
-    func testEveryCategoryHasANameAndContent() {
+    @MainActor func testEveryCategoryHasANameAndContent() {
         XCTAssertFalse(StampEmojis.categories.isEmpty)
         for (name, emoji) in StampEmojis.categories {
             XCTAssertFalse(name.isEmpty, "a category tab with no name")
@@ -13,20 +12,20 @@ final class StampEmojiTests: XCTestCase {
         }
     }
 
-    func testNoEmojiIsListedTwiceInTheSameCategory() {
+    @MainActor func testNoEmojiIsListedTwiceInTheSameCategory() {
         for (name, emoji) in StampEmojis.categories {
             XCTAssertEqual(Set(emoji).count, emoji.count, "category \(name) repeats an emoji")
         }
     }
 
-    func testTheCommonListIsAvailableInTheCategories() {
+    @MainActor func testTheCommonListIsAvailableInTheCategories() {
         let all = Set(StampEmojis.categories.flatMap { $0.1 })
         for emoji in StampEmojis.common {
             XCTAssertTrue(all.contains(emoji), "\(emoji) is offered as a default but isn't in any category")
         }
     }
 
-    func testRenderingProducesAVisibleImage() throws {
+    @MainActor func testRenderingProducesAVisibleImage() throws {
         let image = StampEmojis.renderEmoji("🎉", size: 64)
         XCTAssertEqual(image.size, NSSize(width: 64, height: 64))
 
@@ -40,7 +39,7 @@ final class StampEmojiTests: XCTestCase {
         XCTAssertGreaterThan(opaquePixels, 10, "the stamp rendered blank")
     }
 
-    func testEveryOfferedEmojiRenders() {
+    @MainActor func testEveryOfferedEmojiRenders() {
         // A stamp that renders blank would paste an invisible annotation.
         for (category, emoji) in StampEmojis.categories {
             for character in emoji {
@@ -50,13 +49,13 @@ final class StampEmojiTests: XCTestCase {
         }
     }
 
-    func testOddInputDoesNotCrashTheRenderer() {
+    @MainActor func testOddInputDoesNotCrashTheRenderer() {
         for text in ["", " ", "not an emoji", "👨‍👩‍👧‍👦", "🇯🇵"] {
             _ = StampEmojis.renderEmoji(text, size: 32)
         }
     }
 
-    func testSizeIsRespected() {
+    @MainActor func testSizeIsRespected() {
         for size in [8, 32, 256] as [CGFloat] {
             XCTAssertEqual(StampEmojis.renderEmoji("⭐️", size: size).size, NSSize(width: size, height: size))
         }

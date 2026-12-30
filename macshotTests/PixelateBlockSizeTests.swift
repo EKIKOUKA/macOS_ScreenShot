@@ -3,14 +3,14 @@ import XCTest
 
 /// Pixelate blocks are 8 pt on every display. They used to be a fixed number
 /// of pixels, so on a 1x screen each block was 16 pt: about one per letter.
-final class PixelateBlockSizeTests: XCTestCase {
+nonisolated final class PixelateBlockSizeTests: MainActorTestCase, @unchecked Sendable {
 
-    private let width = 400
-    private let height = 100
+    @MainActor private let width = 400
+    @MainActor private let height = 100
 
     /// Horizontal gradient: every column has its own color, so the number of
     /// color changes along a row counts the pixelate blocks.
-    private func gradientSource() -> NSImage {
+    @MainActor private func gradientSource() -> NSImage {
         ImageProbe.makeImage(width: width, height: height) { context in
             for x in 0..<width {
                 let v = CGFloat(x) / CGFloat(width - 1)
@@ -20,7 +20,7 @@ final class PixelateBlockSizeTests: XCTestCase {
         }
     }
 
-    private func colorChanges(in image: NSImage) throws -> Int {
+    @MainActor private func colorChanges(in image: NSImage) throws -> Int {
         let bitmap = try XCTUnwrap(ImageProbe.bitmap(from: image))
         let y = bitmap.pixelsHigh / 2
         var changes = 0
@@ -33,7 +33,7 @@ final class PixelateBlockSizeTests: XCTestCase {
         return changes
     }
 
-    func testPixelBlocksAreEightPointsWide() throws {
+    @MainActor func testPixelBlocksAreEightPointsWide() throws {
         let ann = Annotation(tool: .pixelate, startPoint: .zero,
                              endPoint: NSPoint(x: width, y: height), color: .black, strokeWidth: 2)
         ann.censorMode = .pixelate

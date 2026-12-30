@@ -1,7 +1,7 @@
 import XCTest
 
-final class MicrophoneDeviceSelectionTests: XCTestCase {
-    func testLegacyProcessSpecificDefaultIDsResolveToCurrentDefault() {
+nonisolated final class MicrophoneDeviceSelectionTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testLegacyProcessSpecificDefaultIDsResolveToCurrentDefault() {
         for id in [nil, "", "CADefaultDeviceAggregate-30911-0", "CADefaultDeviceAggregate-84343-1"] as [String?] {
             XCTAssertNil(MicrophoneDeviceSelection.persistentDeviceID(id))
             let device = MicrophoneDeviceSelection.resolve(savedID: id,
@@ -11,7 +11,7 @@ final class MicrophoneDeviceSelectionTests: XCTestCase {
         }
     }
 
-    func testRealDeviceIDsArePreservedAndDoNotFallBackWhenDisconnected() {
+    @MainActor func testRealDeviceIDsArePreservedAndDoNotFallBackWhenDisconnected() {
         for id in ["BuiltInMicrophoneDevice", "AppleUSBAudioEngine:USB:Microphone:1234", "MSLoopbackDriverDevice_UID"] {
             XCTAssertEqual(MicrophoneDeviceSelection.persistentDeviceID(id), id)
             let missing: String? = MicrophoneDeviceSelection.resolve(savedID: id,
@@ -40,7 +40,7 @@ final class MicrophoneDeviceSelectionTests: XCTestCase {
         }
     }
 
-    func testRecordingConfigurationCannotKeepAnEphemeralDefaultDevice() throws {
+    @MainActor func testRecordingConfigurationCannotKeepAnEphemeralDefaultDevice() throws {
         let config = try RecordingConfiguration(displayID: 42, rect: CGRect(x: 0, y: 0, width: 100, height: 100),
             displayBounds: CGRect(x: 0, y: 0, width: 100, height: 100), backingScale: 1,
             frameRate: 30, microphone: true, systemAudio: false,

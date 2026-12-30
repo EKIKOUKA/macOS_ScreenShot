@@ -136,8 +136,8 @@ enum RecordingMediaFixture {
     }
 }
 
-final class RecordingSampleValidationTests: XCTestCase {
-    func testOnlyCompleteScreenFramesAreAccepted() throws {
+nonisolated final class RecordingSampleValidationTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testOnlyCompleteScreenFramesAreAccepted() throws {
         let buffer = try RecordingMediaFixture.pixels()
         var format: CMVideoFormatDescription?
         XCTAssertEqual(CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault,
@@ -160,7 +160,7 @@ final class RecordingSampleValidationTests: XCTestCase {
         XCTAssertFalse(RecordingSampleValidation.isCompleteFrame(sample))
     }
 
-    func testAudioBoundaryTrimmingPreservesSampleDurationAndPCM() throws {
+    @MainActor func testAudioBoundaryTrimmingPreservesSampleDurationAndPCM() throws {
         for rate: Int32 in [44_100, 48_000] {
             let sample = try RecordingMediaFixture.audio(samples: 1024, rate: rate,
                                                         pts: CMTime(value: 100 * Int64(rate), timescale: rate))
@@ -181,7 +181,7 @@ final class RecordingSampleValidationTests: XCTestCase {
         }
     }
 
-    func testOwnedCopyKeepsPCMAndTimingWithoutSharingTheCaptureBuffer() throws {
+    @MainActor func testOwnedCopyKeepsPCMAndTimingWithoutSharingTheCaptureBuffer() throws {
         let pts = CMTime(value: 96_000, timescale: 48_000)
         for sample in [try RecordingMediaFixture.planarAudio(frames: 1024, pts: pts, firstValue: 3),
                        try RecordingMediaFixture.audio(samples: 1024, pts: pts, rightFrequency: 660)] {
@@ -201,7 +201,7 @@ final class RecordingSampleValidationTests: XCTestCase {
         }
     }
 
-    func testBoundaryTrimKeepsTheExactTailOfNonInterleavedAudio() throws {
+    @MainActor func testBoundaryTrimKeepsTheExactTailOfNonInterleavedAudio() throws {
         let pts = CMTime(value: 48_000, timescale: 48_000)
         let sample = try RecordingMediaFixture.planarAudio(frames: 1024, pts: pts, firstValue: 7)
         let start = CMTimeAdd(pts, CMTime(value: 400, timescale: 48_000))
@@ -217,7 +217,7 @@ final class RecordingSampleValidationTests: XCTestCase {
         XCTAssertEqual(channels[1].first, -Float(7 + 400) / 1_000_000)
     }
 
-    func testAudioBufferBoundsDoNotGrowWithInputDuration() throws {
+    @MainActor func testAudioBufferBoundsDoNotGrowWithInputDuration() throws {
         let sample = try RecordingMediaFixture.audio(samples: 480, pts: .zero) // 10 ms
         var queue = RecordingAudioQueue(maximumSeconds: 0.08, maximumBuffers: 100)
         for _ in 0..<100_000 {
@@ -230,7 +230,7 @@ final class RecordingSampleValidationTests: XCTestCase {
         XCTAssertTrue(queue.isEmpty)
     }
 
-    func testAudioQueueCountsDurationNotReportedBytes() throws {
+    @MainActor func testAudioQueueCountsDurationNotReportedBytes() throws {
         // A large buffer is still only 21 ms of audio; bytes must not refuse it.
         let big = try RecordingMediaFixture.audio(samples: 1024, pts: .zero, rightFrequency: 660)
         var queue = RecordingAudioQueue()
@@ -238,7 +238,7 @@ final class RecordingSampleValidationTests: XCTestCase {
         XCTAssertEqual(queue.bufferedSeconds, 400 * 1024 / 48_000, accuracy: 0.001)
     }
 
-    func testAudioQueueDropsPreRollThatEndsBeforeTheFirstFrame() throws {
+    @MainActor func testAudioQueueDropsPreRollThatEndsBeforeTheFirstFrame() throws {
         var queue = RecordingAudioQueue()
         for index in 0..<10 {
             XCTAssertTrue(queue.append(try RecordingMediaFixture.audio(samples: 480,
@@ -250,24 +250,24 @@ final class RecordingSampleValidationTests: XCTestCase {
     }
 }
 
-final class RecordingWriterTests: XCTestCase {
-    private var directory: URL!
-    private let queue = DispatchQueue(label: "macshot.tests.writer")
+nonisolated final class RecordingWriterTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor private let queue = DispatchQueue(label: "macshot.tests.writer")
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func makeWriter(audio: Bool = false) throws -> (MP4WriterSession, URL) {
+    @MainActor private func makeWriter(audio: Bool = false) throws -> (MP4WriterSession, URL) {
         let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
         return (try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
                     recordSystemAudio: audio, recordMicAudio: audio), url)
     }
 
-    private func append(_ writer: MP4WriterSession, time: Double, buffer: CVPixelBuffer) async throws {
+    @MainActor private func append(_ writer: MP4WriterSession, time: Double, buffer: CVPixelBuffer) async throws {
         let deadline = ProcessInfo.processInfo.systemUptime + 5
         while !queue.sync(execute: { writer.handleFrame(pixelBuffer: buffer,
                               presentationTime: CMTime(seconds: time, preferredTimescale: 48_000)) }) {
@@ -278,7 +278,7 @@ final class RecordingWriterTests: XCTestCase {
         }
     }
 
-    private func decodedTimes(_ url: URL) throws -> [Double] {
+    @MainActor private func decodedTimes(_ url: URL) throws -> [Double] {
         let asset = AVAsset(url: url)
         let track = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
         let reader = try AVAssetReader(asset: asset)
@@ -295,7 +295,7 @@ final class RecordingWriterTests: XCTestCase {
         return times
     }
 
-    func testStaticTailProducesDecodableVideoThroughStopTimeIncludingEightHourTimestamps() async throws {
+    @MainActor func testStaticTailProducesDecodableVideoThroughStopTimeIncludingEightHourTimestamps() async throws {
         for duration in [3.0, 8 * 3600.0] {
             let (writer, url) = try makeWriter()
             let buffer = try RecordingMediaFixture.pixels()
@@ -313,7 +313,7 @@ final class RecordingWriterTests: XCTestCase {
         }
     }
 
-    func testPauseRemovesGapAndStopWhilePausedDoesNotExtendThePause() async throws {
+    @MainActor func testPauseRemovesGapAndStopWhilePausedDoesNotExtendThePause() async throws {
         let (writer, url) = try makeWriter()
         let buffer = try RecordingMediaFixture.pixels()
         try await append(writer, time: 100, buffer: buffer)
@@ -328,7 +328,7 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertEqual(try decodedTimes(url)[1], 1, accuracy: 0.001)
     }
 
-    func testFinishingBeforeFirstFrameFailsConsistentlyAndDoesNotHang() async throws {
+    @MainActor func testFinishingBeforeFirstFrameFailsConsistentlyAndDoesNotHang() async throws {
         let (writer, _) = try makeWriter(audio: true)
         let sample = try RecordingMediaFixture.audio(pts: .zero)
         queue.sync { for _ in 0..<10_000 { writer.handleMicSample(sample) } }
@@ -339,7 +339,7 @@ final class RecordingWriterTests: XCTestCase {
         }
     }
 
-    func testConcurrentFinishCompletesOnceAndRetainsTheResult() async throws {
+    @MainActor func testConcurrentFinishCompletesOnceAndRetainsTheResult() async throws {
         let (writer, url) = try makeWriter()
         try await append(writer, time: 100, buffer: RecordingMediaFixture.pixels())
         writer.requestStop(atSourceTime: CMTime(value: 101, timescale: 1))
@@ -350,7 +350,7 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertEqual(try decodedTimes(url).count, 2)
     }
 
-    func testBothAudioTracksSurviveRealEncodingAndDecoding() async throws {
+    @MainActor func testBothAudioTracksSurviveRealEncodingAndDecoding() async throws {
         let (writer, url) = try makeWriter(audio: true)
         let base = CMTime(value: 100, timescale: 1)
         let beforeStart = try RecordingMediaFixture.audio(samples: 960, pts: CMTimeSubtract(base, CMTime(value: 480, timescale: 48_000)))
@@ -380,7 +380,7 @@ final class RecordingWriterTests: XCTestCase {
         }
     }
 
-    func testCompletedFragmentsCanBeDecodedBeforeTheRecordingIsFinalized() async throws {
+    @MainActor func testCompletedFragmentsCanBeDecodedBeforeTheRecordingIsFinalized() async throws {
         let (writer, url) = try makeWriter()
         let buffer = try RecordingMediaFixture.pixels()
         // Accelerated media time, using the production writer. The copy is
@@ -408,7 +408,7 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try decodedTimes(snapshot).count, 240)
     }
 
-    func testAnAudioFormatChangeIsReportedOnceAndDoesNotSilentlySucceed() async throws {
+    @MainActor func testAnAudioFormatChangeIsReportedOnceAndDoesNotSilentlySucceed() async throws {
         let url = directory.appendingPathComponent("format-change.mp4")
         var failures = 0 // read and written only on the writer queue
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
@@ -426,7 +426,7 @@ final class RecordingWriterTests: XCTestCase {
         catch { XCTAssertTrue(error is MP4WriterSession.WriterError) }
     }
 
-    func testSystemAudioPreRollAndSteadyAudioDoNotReportOverload() async throws {
+    @MainActor func testSystemAudioPreRollAndSteadyAudioDoNotReportOverload() async throws {
         var failure: Error? // read and written only on the writer queue
         let url = directory.appendingPathComponent("system-audio.mp4")
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 60,
@@ -456,7 +456,7 @@ final class RecordingWriterTests: XCTestCase {
     /// A capture clock slightly faster than the sample count makes every
     /// buffer overlap its predecessor after about a second. Audio must keep
     /// going for the whole take instead of stopping at that point.
-    func testDriftingSystemAudioClockKeepsAudioForTheWholeTake() async throws {
+    @MainActor func testDriftingSystemAudioClockKeepsAudioForTheWholeTake() async throws {
         let url = directory.appendingPathComponent("drift.mp4")
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
             recordSystemAudio: true, recordMicAudio: false)
@@ -483,7 +483,7 @@ final class RecordingWriterTests: XCTestCase {
     /// Audio that ends early (as when capture stopped delivering it) must not
     /// break exports whose trim starts after it: an all-empty audio track makes
     /// AVFoundation fail the whole export.
-    func testTrimStartingAfterTheAudioEndsStillExports() async throws {
+    @MainActor func testTrimStartingAfterTheAudioEndsStillExports() async throws {
         let url = directory.appendingPathComponent("short-audio.mp4")
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
             recordSystemAudio: true, recordMicAudio: false)
@@ -517,7 +517,7 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertEqual(AVAsset(url: out).duration.seconds, 1.5, accuracy: 0.05)
     }
 
-    func testAudioQueuedBeforeALateFirstFrameIsKept() async throws {
+    @MainActor func testAudioQueuedBeforeALateFirstFrameIsKept() async throws {
         let url = directory.appendingPathComponent("late-frame.mp4")
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
             recordSystemAudio: true, recordMicAudio: false)
@@ -538,7 +538,7 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertEqual(track.timeRange.duration.seconds, 3, accuracy: 0.05, "audio before a late frame was discarded")
     }
 
-    func testStaticScreenHeartbeatsKeepAudioAndRecoveryFragmentsAdvancing() async throws {
+    @MainActor func testStaticScreenHeartbeatsKeepAudioAndRecoveryFragmentsAdvancing() async throws {
         let (writer, url) = try makeWriter(audio: true)
         try await append(writer, time: 100, buffer: RecordingMediaFixture.pixels())
         // Twenty seconds of audio, but no new screen image after the first.
@@ -583,7 +583,7 @@ final class RecordingWriterTests: XCTestCase {
         }
     }
 
-    func testANewScreenImageArrivingJustBehindAHeartbeatIsNotLost() async throws {
+    @MainActor func testANewScreenImageArrivingJustBehindAHeartbeatIsNotLost() async throws {
         let (writer, url) = try makeWriter()
         let original = try RecordingMediaFixture.pixels(red: 20, green: 200)
         let changed = try RecordingMediaFixture.pixels(red: 230, green: 20)
@@ -623,7 +623,7 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertLessThan(lastGreen, 40)
         XCTAssertEqual(asset.duration.seconds, 2, accuracy: 0.001)
     }
-    func testSilentSystemAudioDoesNotStarveMicrophoneOrFinalTail() async throws {
+    @MainActor func testSilentSystemAudioDoesNotStarveMicrophoneOrFinalTail() async throws {
         let (writer, url) = try makeWriter(audio: true)
         let pixels = try RecordingMediaFixture.pixels()
         for tick in 0..<3000 { // 60 seconds of mic, no system buffers at all.
@@ -649,7 +649,7 @@ final class RecordingWriterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(frames, 60 * 48_000 - 1024, "The final queued mic buffers must be drained")
     }
 
-    func testSystemAudioCanStartAfterAQuietIntervalWithOrWithoutMicrophone() async throws {
+    @MainActor func testSystemAudioCanStartAfterAQuietIntervalWithOrWithoutMicrophone() async throws {
         for micEnabled in [false, true] {
             let url = directory.appendingPathComponent("late-system-\(micEnabled).mp4")
             let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,

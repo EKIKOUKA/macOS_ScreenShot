@@ -4,17 +4,16 @@ import XCTest
 /// `.macshot` projects (#497): a capture saved with every annotation still
 /// editable, independent of history. Round-trips must be exact, and a damaged
 /// or newer file must never reopen raw pixels with an annotation missing.
-@MainActor
-final class MacshotProjectFileTests: XCTestCase {
+nonisolated final class MacshotProjectFileTests: MainActorTestCase, @unchecked Sendable {
 
-    private func retinaImage(width: Int = 120, height: Int = 80) -> NSImage {
+    @MainActor private func retinaImage(width: Int = 120, height: Int = 80) -> NSImage {
         // 2x pixels for a point size of width/2 x height/2.
         let pixels = ImageProbe.quadrantImage(width: width, height: height)
         let cg = pixels.cgImage(forProposedRect: nil, context: nil, hints: nil)!
         return NSImage(cgImage: cg, size: NSSize(width: width / 2, height: height / 2))
     }
 
-    private func sampleAnnotations() -> [Annotation] {
+    @MainActor private func sampleAnnotations() -> [Annotation] {
         let arrow = Annotation(tool: .arrow, startPoint: NSPoint(x: 5, y: 6), endPoint: NSPoint(x: 40, y: 30),
                                color: .red, strokeWidth: 4)
         arrow.lineStyle = .dashed
@@ -28,13 +27,13 @@ final class MacshotProjectFileTests: XCTestCase {
         return [arrow, measure, highlight]
     }
 
-    private func roundTrip(_ snapshot: MacshotProjectFile.Snapshot) throws -> MacshotProjectFile.Contents {
+    @MainActor private func roundTrip(_ snapshot: MacshotProjectFile.Snapshot) throws -> MacshotProjectFile.Contents {
         let data = try snapshot.encoded()
         let decoded = try MacshotProjectFile.decode(data)
         return try MacshotProjectFile.contents(of: decoded)
     }
 
-    func testAProjectReopensWithEverythingEditable() throws {
+    @MainActor func testAProjectReopensWithEverythingEditable() throws {
         let raw = retinaImage()
         var editState = CaptureEditState()
         editState.beautifyEnabled = true
@@ -58,7 +57,7 @@ final class MacshotProjectFileTests: XCTestCase {
         XCTAssertEqual(state, editState)
     }
 
-    func testPixelsSurviveExactly() throws {
+    @MainActor func testPixelsSurviveExactly() throws {
         let raw = retinaImage()
         let snapshot = try MacshotProjectFile.Snapshot(rawImage: raw, flattenedImage: nil, annotations: [], editState: nil)
         guard case .editable(let image, let annotations, let state) = try roundTrip(snapshot) else {
@@ -75,7 +74,7 @@ final class MacshotProjectFileTests: XCTestCase {
         }
     }
 
-    func testUnreadableAnnotationsFallBackToTheFlattenedCopy() throws {
+    @MainActor func testUnreadableAnnotationsFallBackToTheFlattenedCopy() throws {
         let flattened = retinaImage(width: 200, height: 100)
         let snapshot = try MacshotProjectFile.Snapshot(
             rawImage: retinaImage(), flattenedImage: flattened, annotations: sampleAnnotations(), editState: nil)
@@ -92,7 +91,7 @@ final class MacshotProjectFileTests: XCTestCase {
         XCTAssertEqual(image.size, flattened.size, "flattened copy keeps the raw image's density")
     }
 
-    func testWithoutAFlattenedCopyADamagedProjectRefusesToOpen() throws {
+    @MainActor func testWithoutAFlattenedCopyADamagedProjectRefusesToOpen() throws {
         // Opening the raw pixels would show whatever a lost censor covered.
         let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: 2, y: 2), endPoint: NSPoint(x: 30, y: 20),
                                 color: .black, strokeWidth: 2)
@@ -106,7 +105,7 @@ final class MacshotProjectFileTests: XCTestCase {
         XCTAssertThrowsError(try MacshotProjectFile.contents(of: decoded))
     }
 
-    func testFilesFromANewerBuildStillOpenWhenReadable() throws {
+    @MainActor func testFilesFromANewerBuildStillOpenWhenReadable() throws {
         let snapshot = try MacshotProjectFile.Snapshot(
             rawImage: retinaImage(), flattenedImage: nil, annotations: sampleAnnotations(), editState: nil)
         var archive = try PropertyListDecoder().decode(MacshotProjectArchive.self, from: snapshot.encoded())
@@ -120,7 +119,7 @@ final class MacshotProjectFileTests: XCTestCase {
         XCTAssertEqual(annotations.count, 3)
     }
 
-    func testOtherFilesAreRejected() {
+    @MainActor func testOtherFilesAreRejected() {
         XCTAssertThrowsError(try MacshotProjectFile.decode(Data("hello".utf8)))
         XCTAssertThrowsError(try MacshotProjectFile.decode(Data()))
         // A plist that isn't a project.
@@ -138,7 +137,7 @@ final class MacshotProjectFileTests: XCTestCase {
         XCTAssertThrowsError(try MacshotProjectFile.decode(notPNG))
     }
 
-    func testAnImpossiblePointSizeFallsBackToPixels() throws {
+    @MainActor func testAnImpossiblePointSizeFallsBackToPixels() throws {
         let snapshot = try MacshotProjectFile.Snapshot(rawImage: retinaImage(), flattenedImage: nil,
                                                        annotations: [], editState: nil)
         var archive = try PropertyListDecoder().decode(MacshotProjectArchive.self, from: snapshot.encoded())
@@ -153,7 +152,7 @@ final class MacshotProjectFileTests: XCTestCase {
         XCTAssertEqual(image.size, NSSize(width: 120, height: 80))
     }
 
-    func testWritingIsAtomicAndReadable() throws {
+    @MainActor func testWritingIsAtomicAndReadable() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("macshot-project-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

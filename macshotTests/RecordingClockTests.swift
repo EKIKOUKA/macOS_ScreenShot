@@ -1,7 +1,7 @@
 import XCTest
 
-final class RecordingClockTests: XCTestCase {
-    func testElapsedTimeDoesNotDependOnTimerDelivery() {
+nonisolated final class RecordingClockTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testElapsedTimeDoesNotDependOnTimerDelivery() {
         var clock = RecordingClock()
         clock.start(at: 100)
         XCTAssertEqual(clock.elapsed(at: 101), 1)
@@ -9,7 +9,7 @@ final class RecordingClockTests: XCTestCase {
         XCTAssertEqual(clock.elapsed(at: 701.25), 601.25)
     }
 
-    func testPausesFreezeElapsedTimeAndAreRemovedExactlyOnce() {
+    @MainActor func testPausesFreezeElapsedTimeAndAreRemovedExactlyOnce() {
         var clock = RecordingClock()
         clock.start(at: 100)
         clock.pause(at: 110)
@@ -23,7 +23,7 @@ final class RecordingClockTests: XCTestCase {
         XCTAssertEqual(clock.elapsed(at: 150), 30)
     }
 
-    func testRestartResetsThePriorSessionAndEightHoursRemainAccurate() {
+    @MainActor func testRestartResetsThePriorSessionAndEightHoursRemainAccurate() {
         var clock = RecordingClock()
         XCTAssertEqual(clock.elapsed(at: 100), 0)
         clock.start(at: 100)

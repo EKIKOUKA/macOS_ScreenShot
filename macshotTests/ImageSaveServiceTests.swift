@@ -4,12 +4,12 @@ import XCTest
 /// A capture that can't be written used to vanish without a word: the overlay
 /// dismissed, the thumbnail animated, and the only trace was a DEBUG-only log.
 /// These pin the reporting path that replaced it.
-final class ImageSaveServiceTests: XCTestCase {
+nonisolated final class ImageSaveServiceTests: MainActorTestCase, @unchecked Sendable {
 
-    private var directory: URL!
-    private var reported: [String] = []
+    @MainActor private var directory: URL!
+    @MainActor private var reported: [String] = []
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("macshot-save-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -19,7 +19,7 @@ final class ImageSaveServiceTests: XCTestCase {
         }
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         ImageSaveService.onFailure = nil
         UserDefaults.standard.removeObject(forKey: ImageSaveService.copyPathAfterSaveKey)
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
@@ -29,7 +29,7 @@ final class ImageSaveServiceTests: XCTestCase {
     /// The write happens on a background queue and the completion hops back to
     /// main, so tests wait for it explicitly.
     @discardableResult
-    private func save(_ image: NSImage, as filename: String,
+    @MainActor private func save(_ image: NSImage, as filename: String,
                       file: StaticString = #filePath, line: UInt = #line) -> Bool {
         let finished = expectation(description: "save finished")
         var result = false
@@ -41,13 +41,13 @@ final class ImageSaveServiceTests: XCTestCase {
         return result
     }
 
-    private var savedFiles: [String] {
+    @MainActor private var savedFiles: [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
     }
 
     // MARK: - Writing
 
-    func testASavedScreenshotLandsOnDisk() throws {
+    @MainActor func testASavedScreenshotLandsOnDisk() throws {
         withDefaults(["imageFormat": "png", "downscaleRetina": false]) {
             XCTAssertTrue(save(ImageProbe.quadrantImage(width: 40, height: 30), as: "shot.png"))
         }
@@ -59,7 +59,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertEqual(bitmap.pixelsWide, 40)
     }
 
-    func testASecondSaveDoesNotOverwriteTheFirst() {
+    @MainActor func testASecondSaveDoesNotOverwriteTheFirst() {
         withDefaults(["imageFormat": "png", "downscaleRetina": false]) {
             save(ImageProbe.solidImage(width: 10, height: 10), as: "shot.png")
             save(ImageProbe.solidImage(width: 20, height: 20), as: "shot.png")
@@ -68,7 +68,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertTrue(savedFiles.contains("shot.png"))
     }
 
-    func testManySavesWithTheSameNameAllSurvive() {
+    @MainActor func testManySavesWithTheSameNameAllSurvive() {
         withDefaults(["imageFormat": "png", "downscaleRetina": false]) {
             for _ in 0..<5 {
                 save(ImageProbe.solidImage(width: 8, height: 8), as: "same.png")
@@ -78,7 +78,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertEqual(Set(savedFiles).count, 5, "and five distinct names")
     }
 
-    func testCopyPathAfterSaveWritesTheActualAvailablePathToTheClipboard() {
+    @MainActor func testCopyPathAfterSaveWritesTheActualAvailablePathToTheClipboard() {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString("sentinel", forType: .string)
@@ -98,7 +98,7 @@ final class ImageSaveServiceTests: XCTestCase {
         )
     }
 
-    func testCopyPathAfterSaveIsOffByDefault() {
+    @MainActor func testCopyPathAfterSaveIsOffByDefault() {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString("sentinel", forType: .string)
@@ -115,7 +115,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "sentinel")
     }
 
-    func testQuickCaptureModesKeepTheirPersistedValuesAndOutputSemantics() {
+    @MainActor func testQuickCaptureModesKeepTheirPersistedValuesAndOutputSemantics() {
         let expected: [(QuickCaptureMode, Int, Bool, Bool, Bool?)] = [
             (.saveToFile, 0, false, true, nil),
             (.copyImage, 1, true, false, nil),
@@ -133,7 +133,7 @@ final class ImageSaveServiceTests: XCTestCase {
         }
     }
 
-    func testQuickCaptureModeDefaultsSafelyForMissingOrUnknownValues() {
+    @MainActor func testQuickCaptureModeDefaultsSafelyForMissingOrUnknownValues() {
         withDefaults([QuickCaptureMode.userDefaultsKey: nil]) {
             XCTAssertEqual(QuickCaptureMode.current, .copyImage)
         }
@@ -144,7 +144,7 @@ final class ImageSaveServiceTests: XCTestCase {
 
     // MARK: - Failure reporting
 
-    func testConcurrentSavesAreCoordinatedAndKeepEveryDistinctImage() throws {
+    @MainActor func testConcurrentSavesAreCoordinatedAndKeepEveryDistinctImage() throws {
         let finished = expectation(description: "all concurrent saves complete")
         finished.expectedFulfillmentCount = 12
         withDefaults(["imageFormat": "png", "downscaleRetina": false]) {
@@ -166,7 +166,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertEqual(widths.sorted(), Array(10..<22))
     }
 
-    func testFailedSaveAsPreservesExistingFile() throws {
+    @MainActor func testFailedSaveAsPreservesExistingFile() throws {
         let destination = directory.appendingPathComponent("existing.png")
         let original = Data("original destination remains intact".utf8)
         try original.write(to: destination)
@@ -181,7 +181,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), original)
     }
 
-    func testAFailedWriteIsReportedToTheUser() {
+    @MainActor func testAFailedWriteIsReportedToTheUser() {
         // Make the directory read-only so the write fails the way a full disk
         // or an unmounted volume would.
         try? FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
@@ -202,7 +202,7 @@ final class ImageSaveServiceTests: XCTestCase {
                       "the message should say what failed, got: \(reported)")
     }
 
-    func testAMissingDirectoryIsReported() {
+    @MainActor func testAMissingDirectoryIsReported() {
         let missing = directory.appendingPathComponent("not-created")
         let finished = expectation(description: "save finished")
         var succeeded = true
@@ -222,7 +222,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertFalse(reported.isEmpty)
     }
 
-    func testTemplateSubfoldersAreCreatedOnlyBelowAnExistingSaveFolder() throws {
+    @MainActor func testTemplateSubfoldersAreCreatedOnlyBelowAnExistingSaveFolder() throws {
         let nested = directory.appendingPathComponent("2026/09/25/Safari-14.30.05.png")
         try ImageSaveService.createSubfolders(for: nested, below: directory)
         var isDirectory: ObjCBool = false
@@ -241,7 +241,7 @@ final class ImageSaveServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: outside.deletingLastPathComponent().path))
     }
 
-    func testTheDefaultSaveActionIsToUseTheConfiguredFolder() {
+    @MainActor func testTheDefaultSaveActionIsToUseTheConfiguredFolder() {
         withDefaults([SaveActionPreference.userDefaultsKey: nil]) {
             XCTAssertEqual(SaveActionPreference.current, .saveToFolder)
         }
@@ -250,7 +250,7 @@ final class ImageSaveServiceTests: XCTestCase {
         }
     }
 
-    func testEverySaveActionHasATitle() {
+    @MainActor func testEverySaveActionHasATitle() {
         for action in SaveActionPreference.allCases {
             XCTAssertFalse(action.title.isEmpty)
         }

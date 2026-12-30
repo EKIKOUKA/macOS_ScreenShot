@@ -1,8 +1,8 @@
 import Cocoa
 import XCTest
 
-final class WebcamPlacementTests: XCTestCase {
-    func testResizeDoesNotJumpWhenGrabbingInsideTheBubble() {
+nonisolated final class WebcamPlacementTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testResizeDoesNotJumpWhenGrabbingInsideTheBubble() {
         let bounds = NSRect(x: 0, y: 0, width: 1000, height: 500)
         for corner in [WebcamPosition.bottomLeft, .bottomRight, .topLeft, .topRight] {
             let frame = WebcamPlacement.cornerFrame(corner, size: 120, in: bounds)
@@ -19,7 +19,7 @@ final class WebcamPlacementTests: XCTestCase {
         }
     }
 
-    func testResizeAtAnEdgeKeepsTheOppositeCornerFixed() {
+    @MainActor func testResizeAtAnEdgeKeepsTheOppositeCornerFixed() {
         let bounds = NSRect(x: 100, y: 200, width: 500, height: 300)
         let frame = NSRect(x: 250, y: 300, width: 120, height: 120)
         let mouse = NSPoint(x: 347.2, y: 322.8)

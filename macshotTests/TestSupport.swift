@@ -1,6 +1,36 @@
 import Cocoa
 import XCTest
 
+/// XCTest creates cases outside actor isolation. These hooks keep the fixtures
+/// used by AppKit tests on the main thread with the test methods. XCTest owns
+/// the case lifecycle. Each subclass isolates its mutable fixtures to MainActor.
+nonisolated class MainActorTestCase: XCTestCase, @unchecked Sendable {
+    final override func setUp() {
+        super.setUp()
+        MainActor.assumeIsolated { setUpOnMainActor() }
+    }
+
+    final override func tearDown() {
+        MainActor.assumeIsolated { tearDownOnMainActor() }
+        super.tearDown()
+    }
+
+    final override func setUpWithError() throws {
+        try super.setUpWithError()
+        try MainActor.assumeIsolated { try setUpWithErrorOnMainActor() }
+    }
+
+    final override func tearDownWithError() throws {
+        try MainActor.assumeIsolated { try tearDownWithErrorOnMainActor() }
+        try super.tearDownWithError()
+    }
+
+    @MainActor func setUpOnMainActor() {}
+    @MainActor func tearDownOnMainActor() {}
+    @MainActor func setUpWithErrorOnMainActor() throws {}
+    @MainActor func tearDownWithErrorOnMainActor() throws {}
+}
+
 // MARK: - Value description
 
 /// Turns an arbitrary property value into a string that can be compared across

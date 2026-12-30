@@ -1,8 +1,7 @@
 import XCTest
 
-@MainActor
-final class DeferredRestorationTests: XCTestCase {
-    func testNewCaptureInheritsHiddenItemsAndRejectsTheOldTimer() throws {
+nonisolated final class DeferredRestorationTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testNewCaptureInheritsHiddenItemsAndRejectsTheOldTimer() throws {
         var state = DeferredRestoration<Int>()
         state.begin(adding: [1, 2])
         let oldTimer = try XCTUnwrap(state.schedule())
@@ -14,7 +13,7 @@ final class DeferredRestorationTests: XCTestCase {
         XCTAssertTrue(state.pending.isEmpty)
     }
 
-    func testActivationAndFallbackCannotRestoreTwiceOrConsumeTheNextCapture() throws {
+    @MainActor func testActivationAndFallbackCannotRestoreTwiceOrConsumeTheNextCapture() throws {
         var state = DeferredRestoration<Int>()
         state.begin(adding: [1])
         let token = try XCTUnwrap(state.schedule())
@@ -24,7 +23,7 @@ final class DeferredRestorationTests: XCTestCase {
         XCTAssertEqual(state.pending, [2])
     }
 
-    func testClosedItemsAreNotRestoredAndExistingItemsAreNotDuplicated() throws {
+    @MainActor func testClosedItemsAreNotRestoredAndExistingItemsAreNotDuplicated() throws {
         var state = DeferredRestoration<Int>()
         state.begin(adding: [1, 2])
         state.begin(adding: [2, 3])
@@ -33,7 +32,7 @@ final class DeferredRestorationTests: XCTestCase {
         XCTAssertEqual(state.take(ifCurrent: token), [1, 3])
     }
 
-    func testReschedulingAndImmediateRestoreInvalidateEarlierCallbacks() throws {
+    @MainActor func testReschedulingAndImmediateRestoreInvalidateEarlierCallbacks() throws {
         var state = DeferredRestoration<Int>()
         state.begin(adding: [1])
         let first = try XCTUnwrap(state.schedule())

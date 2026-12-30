@@ -3,12 +3,11 @@ import XCTest
 
 /// The editor's top-bar drag handle (#514): drag the current image into another
 /// app as a file, or click it to copy.
-@MainActor
-final class EditorDragHandleTests: XCTestCase {
+nonisolated final class EditorDragHandleTests: MainActorTestCase, @unchecked Sendable {
 
     // MARK: - Dragged file
 
-    func testDragFileHoldsTheAnnotatedImageAtFullResolution() throws {
+    @MainActor func testDragFileHoldsTheAnnotatedImageAtFullResolution() throws {
         let editor = EditorView()
         editor.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         editor.screenshotImage = ImageProbe.quadrantImage(width: 300, height: 200)
@@ -42,7 +41,7 @@ final class EditorDragHandleTests: XCTestCase {
         }
     }
 
-    func testDragFilesNeverOverwriteEachOther() throws {
+    @MainActor func testDragFilesNeverOverwriteEachOther() throws {
         try withDefaults(["imageFormat": "png", "filenameTemplate": "same-name"]) {
             let image = ImageProbe.solidImage(width: 8, height: 8)
             let first = try XCTUnwrap(EditorDragHandleView.writeDragFile(for: image))
@@ -56,7 +55,7 @@ final class EditorDragHandleTests: XCTestCase {
         }
     }
 
-    func testDragFileFollowsTheConfiguredFormat() throws {
+    @MainActor func testDragFileFollowsTheConfiguredFormat() throws {
         try withDefaults(["imageFormat": "jpeg"]) {
             let url = try XCTUnwrap(EditorDragHandleView.writeDragFile(for: ImageProbe.solidImage(width: 8, height: 8)))
             defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
@@ -68,7 +67,7 @@ final class EditorDragHandleTests: XCTestCase {
 
     // MARK: - Preview size
 
-    func testPreviewKeepsAspectRatioWithinTheCap() {
+    @MainActor func testPreviewKeepsAspectRatioWithinTheCap() {
         XCTAssertEqual(EditorDragHandleView.previewSize(for: NSSize(width: 2800, height: 1400)),
                        NSSize(width: 140, height: 70))
         XCTAssertEqual(EditorDragHandleView.previewSize(for: NSSize(width: 100, height: 4000)),
@@ -80,12 +79,12 @@ final class EditorDragHandleTests: XCTestCase {
 
     // MARK: - Click vs drag
 
-    private func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+    @MainActor private func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
         NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
                            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     }
 
-    func testClickWithoutMovingCopies() {
+    @MainActor func testClickWithoutMovingCopies() {
         let handle = EditorDragHandleView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
         var clicks = 0
         var provided = 0
@@ -100,7 +99,7 @@ final class EditorDragHandleTests: XCTestCase {
         XCTAssertEqual(provided, 0, "a jitter below the threshold is still a click")
     }
 
-    func testReleasingOutsideTheHandleDoesNotCopy() {
+    @MainActor func testReleasingOutsideTheHandleDoesNotCopy() {
         let handle = EditorDragHandleView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
         var clicks = 0
         handle.onClick = { clicks += 1 }
@@ -109,7 +108,7 @@ final class EditorDragHandleTests: XCTestCase {
         XCTAssertEqual(clicks, 0)
     }
 
-    func testDraggingPastTheThresholdStartsADragNotACopy() {
+    @MainActor func testDraggingPastTheThresholdStartsADragNotACopy() {
         let handle = EditorDragHandleView(frame: NSRect(x: 0, y: 0, width: 40, height: 22))
         var clicks = 0
         var provided = 0

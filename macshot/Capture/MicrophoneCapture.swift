@@ -2,7 +2,7 @@ import AVFoundation
 
 /// AVCaptureSession start/stop are blocking operations. A dedicated queue owns
 /// their lifecycle, independently of the main actor and the media writer queue.
-final class MicrophoneCapture: @unchecked Sendable {
+nonisolated final class MicrophoneCapture: @unchecked Sendable {
     private let queue = DispatchQueue(label: "macshot.microphone")
     private let session = AVCaptureSession()
     private var delegate: MicrophoneSampleDelegate?
@@ -26,7 +26,7 @@ final class MicrophoneCapture: @unchecked Sendable {
     private init(onFailure: @escaping (Error) -> Void) { self.onFailure = onFailure }
 
     static func start(deviceID: String?, sampleQueue: DispatchQueue,
-                      onSample: @escaping (CMSampleBuffer) -> Void,
+                      onSample: @escaping @Sendable (CMSampleBuffer) -> Void,
                       onFailure: @escaping (Error) -> Void) async throws -> MicrophoneCapture {
         let capture = MicrophoneCapture(onFailure: onFailure)
         return try await withCheckedThrowingContinuation { continuation in
@@ -45,7 +45,7 @@ final class MicrophoneCapture: @unchecked Sendable {
     }
 
     private func configure(deviceID: String?, sampleQueue: DispatchQueue,
-                           onSample: @escaping (CMSampleBuffer) -> Void) throws {
+                           onSample: @escaping @Sendable (CMSampleBuffer) -> Void) throws {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw CaptureError.unavailable }
         // A missing saved device must not silently select a different mic.
         let device = MicrophoneDeviceSelection.captureDevice(savedID: deviceID)
@@ -61,10 +61,11 @@ final class MicrophoneCapture: @unchecked Sendable {
             AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
         ]
-        let session = self.session
-        let delegate = MicrophoneSampleDelegate { [weak self, weak session] sample in
-            guard let clock = session?.synchronizationClock else {
-                self?.reportFailure(CaptureError.clockUnavailable); return
+        let delegate = MicrophoneSampleDelegate { [weak self] sample in
+            guard let self else { return }
+            guard let clock = self.session.synchronizationClock else {
+                self.reportFailure(CaptureError.clockUnavailable)
+                return
             }
             // Capture timestamps belong to the session clock, which need not
             // be the host clock used by ScreenCaptureKit. Convert each buffer
@@ -72,7 +73,8 @@ final class MicrophoneCapture: @unchecked Sendable {
             let hostTime = CMSyncConvertTime(sample.presentationTimeStamp,
                                              from: clock, to: CMClockGetHostTimeClock())
             guard let aligned = SampleBufferTiming.retimed(sample, to: hostTime) else {
-                self?.reportFailure(CaptureError.clockUnavailable); return
+                self.reportFailure(CaptureError.clockUnavailable)
+                return
             }
             onSample(aligned)
         }
@@ -127,9 +129,9 @@ final class MicrophoneCapture: @unchecked Sendable {
     }
 }
 
-private final class MicrophoneSampleDelegate: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
-    private let onSample: (CMSampleBuffer) -> Void
-    init(onSample: @escaping (CMSampleBuffer) -> Void) { self.onSample = onSample }
+nonisolated private final class MicrophoneSampleDelegate: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+    private let onSample: @Sendable (CMSampleBuffer) -> Void
+    init(onSample: @escaping @Sendable (CMSampleBuffer) -> Void) { self.onSample = onSample }
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         onSample(sampleBuffer)

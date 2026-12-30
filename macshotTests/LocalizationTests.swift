@@ -7,20 +7,20 @@ import XCTest
 ///
 /// These read the repository sources directly (via `#filePath`) rather than the
 /// test bundle, because the keys live in Swift code, not in resources.
-final class LocalizationTests: XCTestCase {
+nonisolated final class LocalizationTests: MainActorTestCase, @unchecked Sendable {
 
     // MARK: - Repository layout
 
-    private static let repoRoot: URL = URL(fileURLWithPath: #filePath)
+    @MainActor private static let repoRoot: URL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // macshotTests
         .deletingLastPathComponent()  // repo root
 
-    private static let sourceRoot = repoRoot.appendingPathComponent("macshot")
+    @MainActor private static let sourceRoot = repoRoot.appendingPathComponent("macshot")
 
-    private static let baseLocale = "en"
+    @MainActor private static let baseLocale = "en"
 
     /// Locale code -> parsed strings table.
-    private static let tables: [String: [String: String]] = {
+    @MainActor private static let tables: [String: [String: String]] = {
         var tables: [String: [String: String]] = [:]
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: sourceRoot, includingPropertiesForKeys: nil)) ?? []
@@ -34,7 +34,7 @@ final class LocalizationTests: XCTestCase {
     }()
 
     /// Every `L("literal")` key used in the app sources.
-    private static let keysUsedInCode: Set<String> = {
+    @MainActor private static let keysUsedInCode: Set<String> = {
         var keys = Set<String>()
         let pattern = try! NSRegularExpression(pattern: #"\bL\("((?:[^"\\]|\\.)*)"\)"#)
         let enumerator = FileManager.default.enumerator(at: sourceRoot, includingPropertiesForKeys: nil)
@@ -51,7 +51,7 @@ final class LocalizationTests: XCTestCase {
     }()
 
     /// Swift source escapes (`\n`, `\"`) as the .strings file stores them.
-    private static func unescape(_ literal: String) -> String {
+    @MainActor private static func unescape(_ literal: String) -> String {
         literal
             .replacingOccurrences(of: "\\n", with: "\n")
             .replacingOccurrences(of: "\\t", with: "\t")
@@ -60,10 +60,10 @@ final class LocalizationTests: XCTestCase {
     }
 
     /// printf-style placeholders, in the order they appear.
-    private static let formatSpecifier = try! NSRegularExpression(
+    @MainActor private static let formatSpecifier = try! NSRegularExpression(
         pattern: #"%(?:\d+\$)?[-+ #0]*[\d.*]*(?:hh|h|ll|l|q|L|z|t|j)?[@dDiuUxXoOfeEgGcCsSpaAF%]"#)
 
-    private static func specifiers(in value: String) -> [String] {
+    @MainActor private static func specifiers(in value: String) -> [String] {
         let range = NSRange(value.startIndex..., in: value)
         return formatSpecifier.matches(in: value, range: range).compactMap {
             Range($0.range, in: value).map { String(value[$0]) }
@@ -72,7 +72,7 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - Sanity of the fixture itself
 
-    func testTheTestCanSeeTheTranslations() throws {
+    @MainActor func testTheTestCanSeeTheTranslations() throws {
         XCTAssertEqual(Set(Self.tables.keys), Set(["en", "ja", "zh-Hant"]),
                        "expected the fork's shipped locales at \(Self.sourceRoot.path)")
         XCTAssertNotNil(Self.tables[Self.baseLocale], "the English base table is missing")
@@ -81,7 +81,7 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - Coverage
 
-    func testEveryKeyUsedInCodeExistsInEnglish() {
+    @MainActor func testEveryKeyUsedInCodeExistsInEnglish() {
         let base = try? XCTUnwrap(Self.tables[Self.baseLocale])
         let missing = Self.keysUsedInCode.filter { base?[$0] == nil }.sorted()
         XCTAssertTrue(missing.isEmpty, """
@@ -90,7 +90,7 @@ final class LocalizationTests: XCTestCase {
             """)
     }
 
-    func testEveryLocaleTranslatesEveryEnglishKey() throws {
+    @MainActor func testEveryLocaleTranslatesEveryEnglishKey() throws {
         let base = try XCTUnwrap(Self.tables[Self.baseLocale])
         var report: [String] = []
         for (locale, table) in Self.tables.sorted(by: { $0.key < $1.key }) where locale != Self.baseLocale {
@@ -102,7 +102,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(report.isEmpty, "untranslated keys — these fall back to the raw key:\n" + report.joined(separator: "\n"))
     }
 
-    func testNoTranslationIsEmpty() {
+    @MainActor func testNoTranslationIsEmpty() {
         var empty: [String] = []
         for (locale, table) in Self.tables {
             for (key, value) in table where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -114,7 +114,7 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - Format strings
 
-    func testTranslationsKeepTheSameFormatPlaceholders() throws {
+    @MainActor func testTranslationsKeepTheSameFormatPlaceholders() throws {
         // A translation that drops %d (or adds one) makes String(format:) read
         // an argument that isn't there.
         let base = try XCTUnwrap(Self.tables[Self.baseLocale])
@@ -133,7 +133,7 @@ final class LocalizationTests: XCTestCase {
                       + problems.prefix(10).joined(separator: "\n"))
     }
 
-    func testFormatKeysUsedInCodeAreConsistentEverywhere() throws {
+    @MainActor func testFormatKeysUsedInCodeAreConsistentEverywhere() throws {
         // Narrower but sharper: only the keys the app actually formats.
         let base = try XCTUnwrap(Self.tables[Self.baseLocale])
         let formatKeys = Self.keysUsedInCode.filter { !Self.specifiers(in: base[$0] ?? "").isEmpty }
@@ -149,7 +149,7 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - File hygiene
 
-    func testEveryLocaleFileParses() {
+    @MainActor func testEveryLocaleFileParses() {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: Self.sourceRoot, includingPropertiesForKeys: nil)) ?? []
         for url in contents where url.pathExtension == "lproj" {
@@ -161,7 +161,7 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
-    func testNoLocaleFileDeclaresTheSameKeyTwice() throws {
+    @MainActor func testNoLocaleFileDeclaresTheSameKeyTwice() throws {
         // NSDictionary silently keeps the last value, so duplicates hide edits.
         let keyPattern = try NSRegularExpression(pattern: #"^\s*"((?:[^"\\]|\\.)*)"\s*="#, options: [.anchorsMatchLines])
         for (locale, _) in Self.tables {
@@ -181,7 +181,7 @@ final class LocalizationTests: XCTestCase {
 
     // MARK: - Language list
 
-    func testEveryOfferedLanguageHasATranslationFile() {
+    @MainActor func testEveryOfferedLanguageHasATranslationFile() {
         for (code, name) in LanguageManager.availableLanguages {
             XCTAssertFalse(name.isEmpty, "language \(code) has no display name")
             guard code != "system" else { continue }
@@ -189,14 +189,14 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
-    func testEveryTranslationFileIsOfferedInSettings() {
+    @MainActor func testEveryTranslationFileIsOfferedInSettings() {
         let offered = Set(LanguageManager.availableLanguages.map(\.0))
         for locale in Self.tables.keys {
             XCTAssertTrue(offered.contains(locale), "\(locale).lproj ships but users can't select it")
         }
     }
 
-    func testResolvedLanguageNeverReportsSystem() {
+    @MainActor func testResolvedLanguageNeverReportsSystem() {
         XCTAssertNotEqual(LanguageManager.shared.resolvedLanguage, "system",
                           "resolvedLanguage has to name a real bundle")
         XCTAssertNotNil(Self.tables[LanguageManager.shared.resolvedLanguage],
@@ -215,12 +215,12 @@ final class LocalizationTests: XCTestCase {
     /// Romanian's definite-article forms), so this is a ceiling rather than a
     /// ban. A locale that climbs above its budget has almost certainly been
     /// re-damaged; the fix is to repair the strings, not to raise the number.
-    private static let diacriticSuspectBudget: [String: Int] = [
+    @MainActor private static let diacriticSuspectBudget: [String: Int] = [
         "ca": 2, "cs": 17, "es": 0, "fr": 6, "hr": 1, "pl": 0,
         "pt": 1, "pt-BR": 1, "ro": 45, "sk": 3, "sv": 1, "tr": 6, "vi": 33,
     ]
 
-    private static func deaccented(_ word: String) -> String {
+    @MainActor private static func deaccented(_ word: String) -> String {
         String(word.decomposedStringWithCanonicalMapping.unicodeScalars.filter {
             !(0x0300...0x036F).contains($0.value)
         })
@@ -228,7 +228,7 @@ final class LocalizationTests: XCTestCase {
 
     /// Counts words in `table` that are ASCII while the same word appears
     /// accented in another value of the same table.
-    private static func diacriticSuspects(in table: [String: String], locale: String) -> [String: Int] {
+    @MainActor private static func diacriticSuspects(in table: [String: String], locale: String) -> [String: Int] {
         var accented = Set<String>()
         var plain: [String: Int] = [:]
         for value in table.values {
@@ -275,7 +275,7 @@ final class LocalizationTests: XCTestCase {
         return plain.filter { accented.contains($0.key) && !validPlainWords.contains($0.key) }
     }
 
-    func testNoLocaleHasMoreDiacriticDamageThanItsBudget() {
+    @MainActor func testNoLocaleHasMoreDiacriticDamageThanItsBudget() {
         var report: [String] = []
         for (locale, table) in Self.tables.sorted(by: { $0.key < $1.key }) where locale != Self.baseLocale {
             let suspects = Self.diacriticSuspects(in: table, locale: locale)
@@ -293,7 +293,7 @@ final class LocalizationTests: XCTestCase {
             """)
     }
 
-    func testTheDiacriticBudgetHasNoStaleSlack() {
+    @MainActor func testTheDiacriticBudgetHasNoStaleSlack() {
         // The companion to the test above: that one fails when a locale gets
         // worse, this one when it gets better, so a repaired locale can't leave
         // room for future damage to hide in.
@@ -307,7 +307,7 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
-    func testVietnameseInAndEmptyDoNotImplyDiacriticDamage() {
+    @MainActor func testVietnameseInAndEmptyDoNotImplyDiacriticDamage() {
         let table = ["in": "trong", "empty": "trống", "correct": "bình thường", "damaged": "binh thuong"]
         let suspects = Self.diacriticSuspects(in: table, locale: "vi")
         XCTAssertNil(suspects["trong"])
@@ -315,7 +315,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(suspects["thuong"], 1)
     }
 
-    func testSpanishVideoSpellingsAreValidWithoutMaskingOtherDamage() {
+    @MainActor func testSpanishVideoSpellingsAreValidWithoutMaskingOtherDamage() {
         let suspects = Self.diacriticSuspects(in: ["a": "video vídeo", "b": "cámara camara"], locale: "es")
         XCTAssertNil(suspects["video"])
         XCTAssertEqual(suspects["camara"], 1)

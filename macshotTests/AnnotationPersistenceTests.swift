@@ -6,7 +6,7 @@ import XCTest
 /// the declaration, `clone()`, and `CodableAnnotation` (toCodable + fromCodable).
 /// The compiler can't catch a field missing from the last two — annotations just
 /// silently lose data on clone or history reload — so the census below does.
-final class AnnotationPersistenceTests: XCTestCase {
+nonisolated final class AnnotationPersistenceTests: MainActorTestCase, @unchecked Sendable {
 
     /// How a property is expected to survive copying.
     enum Survival {
@@ -20,7 +20,7 @@ final class AnnotationPersistenceTests: XCTestCase {
 
     /// Every stored property of `Annotation`. Adding a property without adding
     /// it here fails `testPropertyCensusCoversEveryStoredProperty`.
-    static let census: [String: Survival] = [
+    @MainActor static let census: [String: Survival] = [
         // Core
         "tool": .persisted,
         "startPoint": .persisted,
@@ -85,7 +85,7 @@ final class AnnotationPersistenceTests: XCTestCase {
 
     /// An annotation with every property set away from its default, so a
     /// dropped field shows up as a difference rather than a coincidence.
-    static func fullyPopulated(tool: AnnotationTool = .rectangle) -> Annotation {
+    @MainActor static func fullyPopulated(tool: AnnotationTool = .rectangle) -> Annotation {
         let ann = Annotation(
             tool: tool,
             startPoint: NSPoint(x: 12.5, y: 34.25),
@@ -151,7 +151,7 @@ final class AnnotationPersistenceTests: XCTestCase {
 
     // MARK: - Census
 
-    func testPropertyCensusCoversEveryStoredProperty() {
+    @MainActor func testPropertyCensusCoversEveryStoredProperty() {
         let declared = Set(Reflect.propertyNames(of: Self.fullyPopulated()))
         let known = Set(Self.census.keys)
 
@@ -166,7 +166,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertTrue(stale.isEmpty, "Census lists propert\(stale.count == 1 ? "y" : "ies") \(stale.joined(separator: ", ")) that no longer exist on Annotation.")
     }
 
-    func testFullyPopulatedFixtureLeavesNothingAtItsDefault() {
+    @MainActor func testFullyPopulatedFixtureLeavesNothingAtItsDefault() {
         // A property left at its default value would make the round-trip tests
         // pass even if the property were dropped entirely.
         let populated = Reflect.describedProperties(of: Self.fullyPopulated(tool: .rectangle))
@@ -183,7 +183,7 @@ final class AnnotationPersistenceTests: XCTestCase {
 
     // MARK: - clone()
 
-    func testCloneCopiesEveryClonedProperty() {
+    @MainActor func testCloneCopiesEveryClonedProperty() {
         let original = Self.fullyPopulated()
         let copy = original.clone()
 
@@ -204,13 +204,13 @@ final class AnnotationPersistenceTests: XCTestCase {
         }
     }
 
-    func testCloneDropsTransientCaches() {
+    @MainActor func testCloneDropsTransientCaches() {
         let copy = Self.fullyPopulated().clone()
         XCTAssertNil(copy.outlineGlowImage, "a clone must not inherit the selection-glow cache")
         XCTAssertEqual(copy.outlineGlowRect, .zero)
     }
 
-    func testCloneIsIndependentOfTheOriginal() {
+    @MainActor func testCloneIsIndependentOfTheOriginal() {
         let original = Self.fullyPopulated()
         let copy = original.clone()
         copy.startPoint = NSPoint(x: -1, y: -1)
@@ -224,7 +224,7 @@ final class AnnotationPersistenceTests: XCTestCase {
 
     // MARK: - Codable round-trip
 
-    func testCodableRoundTripPreservesEveryPersistedProperty() {
+    @MainActor func testCodableRoundTripPreservesEveryPersistedProperty() {
         for tool in AnnotationTool.allCases {
             let original = Self.fullyPopulated(tool: tool)
             guard let data = AnnotationSerializer.encode([original]),
@@ -253,7 +253,7 @@ final class AnnotationPersistenceTests: XCTestCase {
     /// Opening a capture from history, saving it, and opening it again must not
     /// keep changing the annotation. A field that shifts on every load drifts
     /// further with each round-trip.
-    func testRoundTripIsStableAcrossRepeatedSaves() throws {
+    @MainActor func testRoundTripIsStableAcrossRepeatedSaves() throws {
         for tool in AnnotationTool.allCases {
             let original = Self.fullyPopulated(tool: tool)
             let first = try XCTUnwrap(
@@ -277,7 +277,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         }
     }
 
-    func testTextAnnotationWithoutGlyphStrokeKeepsItsBoxExactly() throws {
+    @MainActor func testTextAnnotationWithoutGlyphStrokeKeepsItsBoxExactly() throws {
         let ann = Self.fullyPopulated(tool: .text)
         ann.textGlyphStrokeColor = nil  // no legacy stroke: nothing to re-render
         let decoded = try XCTUnwrap(
@@ -286,14 +286,14 @@ final class AnnotationPersistenceTests: XCTestCase {
                        "plain text must reload in exactly the same box")
     }
 
-    func testLoupeBakedImageIsNotPersisted() throws {
+    @MainActor func testLoupeBakedImageIsNotPersisted() throws {
         let loupe = Self.fullyPopulated(tool: .loupe)
         let data = try XCTUnwrap(AnnotationSerializer.encode([loupe]))
         let decoded = try XCTUnwrap(AnnotationSerializer.decode(data)?.first)
         XCTAssertNil(decoded.bakedBlurNSImage, "loupe must re-bake from the editor's source image instead of restoring a stale bake")
     }
 
-    func testRoundTripSurvivesManyAnnotationsInOrder() {
+    @MainActor func testRoundTripSurvivesManyAnnotationsInOrder() {
         let annotations = AnnotationTool.allCases.map { Self.fullyPopulated(tool: $0) }
         guard let data = AnnotationSerializer.encode(annotations),
               let decoded = AnnotationSerializer.decode(data) else {
@@ -303,7 +303,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertEqual(decoded.map(\.tool.rawValue), annotations.map(\.tool.rawValue))
     }
 
-    func testMinimalAnnotationRoundTrips() {
+    @MainActor func testMinimalAnnotationRoundTrips() {
         let ann = Annotation(tool: .pencil, startPoint: .zero, endPoint: NSPoint(x: 1, y: 1),
                              color: .red, strokeWidth: 3)
         guard let data = AnnotationSerializer.encode([ann]),
@@ -318,12 +318,12 @@ final class AnnotationPersistenceTests: XCTestCase {
 
     // MARK: - Decoding hostile or legacy data
 
-    func testDecodeRejectsGarbageData() {
+    @MainActor func testDecodeRejectsGarbageData() {
         XCTAssertNil(AnnotationSerializer.decode(Data("not json".utf8)))
         XCTAssertNil(AnnotationSerializer.decode(Data()))
     }
 
-    func testDecodeRejectsUnknownToolRawValue() throws {
+    @MainActor func testDecodeRejectsUnknownToolRawValue() throws {
         let unknownTool = AnnotationTool.allCases.count + 50
         let json = """
         [{"tool":\(unknownTool),"startX":0,"startY":0,"endX":1,"endY":1,"colorRGBA":[1,0,0,1],"strokeWidth":2}]
@@ -332,7 +332,7 @@ final class AnnotationPersistenceTests: XCTestCase {
                      "an annotation with a tool this build doesn't know must be skipped, not crash")
     }
 
-    func testDecodeSurvivesMalformedPointArrays() throws {
+    @MainActor func testDecodeSurvivesMalformedPointArrays() throws {
         let json = """
         [{"tool":0,"startX":0,"startY":0,"endX":1,"endY":1,"colorRGBA":[1,0,0,1],"strokeWidth":2,
           "points":[[1,2],[3],[4,5,6],[7,8]],
@@ -349,7 +349,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertNil(decoded.loupeSourceRect)
     }
 
-    func testDecodeToleratesShortColorArray() throws {
+    @MainActor func testDecodeToleratesShortColorArray() throws {
         let json = """
         [{"tool":0,"startX":0,"startY":0,"endX":1,"endY":1,"colorRGBA":[1,0],"strokeWidth":2}]
         """
@@ -357,7 +357,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertNotNil(decoded.color, "a truncated color must fall back, not crash")
     }
 
-    func testLegacyCaptureWithoutSeedGetsAFreshSeed() throws {
+    @MainActor func testLegacyCaptureWithoutSeedGetsAFreshSeed() throws {
         let json = """
         [{"tool":2,"startX":0,"startY":0,"endX":10,"endY":10,"colorRGBA":[1,0,0,1],"strokeWidth":2,"randomSeed":0}]
         """
@@ -365,7 +365,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertNotEqual(decoded.randomSeed, 0, "seed 0 means legacy data; a fresh seed keeps sketchy rendering deterministic")
     }
 
-    func testLegacyCaptureWithoutDimOpacityUsesDefault() throws {
+    @MainActor func testLegacyCaptureWithoutDimOpacityUsesDefault() throws {
         let json = """
         [{"tool":0,"startX":0,"startY":0,"endX":10,"endY":10,"colorRGBA":[1,0,0,1],"strokeWidth":2}]
         """
@@ -373,7 +373,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertEqual(decoded.dimOpacity, 0.55, accuracy: 0.0001)
     }
 
-    func testDimOpacityIsClampedOnDecode() throws {
+    @MainActor func testDimOpacityIsClampedOnDecode() throws {
         let json = """
         [{"tool":0,"startX":0,"startY":0,"endX":1,"endY":1,"colorRGBA":[1,0,0,1],"strokeWidth":2,"dimOpacity":7.5},
          {"tool":0,"startX":0,"startY":0,"endX":1,"endY":1,"colorRGBA":[1,0,0,1],"strokeWidth":2,"dimOpacity":-3}]
@@ -383,14 +383,14 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertEqual(decoded[1].dimOpacity, 0.55, accuracy: 0.0001, "a negative dim falls back to the default")
     }
 
-    func testUnrepresentableCanvasGeometryIsRejectedBeforeRendering() throws {
+    @MainActor func testUnrepresentableCanvasGeometryIsRejectedBeforeRendering() throws {
         let json = """
         [{"tool":0,"startX":-1e18,"startY":1e18,"endX":1e18,"endY":-1e18,"colorRGBA":[1,0,0,1],"strokeWidth":1e9}]
         """
         XCTAssertNil(AnnotationSerializer.decode(Data(json.utf8)))
     }
 
-    func testSavedValuesAreFiniteAndPressuresStayAligned() throws {
+    @MainActor func testSavedValuesAreFiniteAndPressuresStayAligned() throws {
         var saved = CodableAnnotation(tool: AnnotationTool.pencil.rawValue,
             startX: 0, startY: 0, endX: 100, endY: 100, colorRGBA: [2, -1, 0.5, 3], strokeWidth: .nan)
         saved.fontSize = .infinity
@@ -412,7 +412,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertEqual(color.alphaComponent, 1)
     }
 
-    func testEditableDecodeRequiresEveryAnnotationButSalvageRemainsAvailable() throws {
+    @MainActor func testEditableDecodeRequiresEveryAnnotationButSalvageRemainsAvailable() throws {
         let first = CodableAnnotation(tool: AnnotationTool.rectangle.rawValue,
             startX: 0, startY: 0, endX: 100, endY: 100, colorRGBA: [1, 0, 0, 1], strokeWidth: 3)
         var second = first
@@ -423,7 +423,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertEqual(AnnotationSerializer.decode(Data("[]".utf8), requireAll: true)?.count, 0)
     }
 
-    func testEmbeddedImagePreservesRetinaSizeAndChecksPixelBudget() throws {
+    @MainActor func testEmbeddedImagePreservesRetinaSizeAndChecksPixelBudget() throws {
         let image = ImageProbe.quadrantImage(width: 32, height: 24)
         let data = NSMutableData()
         let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
@@ -439,7 +439,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertNil(SavedCaptureValidation.image(Data("unreadable".utf8)))
     }
 
-    func testTextRenderRefusesAnInvalidSizeBeforeChangingCachedImage() {
+    @MainActor func testTextRenderRefusesAnInvalidSizeBeforeChangingCachedImage() {
         let annotation = Self.fullyPopulated(tool: .text)
         let previous = annotation.textImage
         annotation.textDrawRect.size.width = .nan
@@ -447,7 +447,7 @@ final class AnnotationPersistenceTests: XCTestCase {
         XCTAssertTrue(annotation.textImage === previous)
     }
 
-    func testEmptyArrayDecodesToNil() {
+    @MainActor func testEmptyArrayDecodesToNil() {
         let data = try? JSONEncoder().encode([CodableAnnotation]())
         XCTAssertNil(AnnotationSerializer.decode(data ?? Data()),
                      "an empty capture has no annotations to restore")
@@ -455,7 +455,7 @@ final class AnnotationPersistenceTests: XCTestCase {
 
     // MARK: - copyProperties (used by undo of a style/geometry edit)
 
-    func testCopyPropertiesRestoresStyleAndGeometry() {
+    @MainActor func testCopyPropertiesRestoresStyleAndGeometry() {
         let source = Self.fullyPopulated(tool: .rectangle)
         let target = Annotation(tool: .rectangle, startPoint: .zero, endPoint: NSPoint(x: 1, y: 1),
                                 color: .black, strokeWidth: 1)

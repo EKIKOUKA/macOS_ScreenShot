@@ -88,7 +88,7 @@ enum AutoRedactor {
         color: NSColor,
         sourceImage: NSImage?,
         sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
+        completion: @escaping @MainActor @Sendable ([Annotation]) -> Void
     ) {
         let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
         guard let cgImage = cgImage else { completion([]); return }
@@ -118,7 +118,7 @@ enum AutoRedactor {
         color: NSColor,
         sourceImage: NSImage?,
         sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
+        completion: @escaping @MainActor @Sendable ([Annotation]) -> Void
     ) {
         let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
         guard let cgImage = cgImage else { completion([]); return }
@@ -165,7 +165,7 @@ enum AutoRedactor {
         color: NSColor,
         sourceImage: NSImage?,
         sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
+        completion: @escaping @MainActor @Sendable ([Annotation]) -> Void
     ) {
         let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
         guard let cgImage = cgImage else { completion([]); return }
@@ -213,7 +213,7 @@ enum AutoRedactor {
         color: NSColor,
         sourceImage: NSImage?,
         sourceImageBounds: NSRect,
-        completion: @escaping ([Annotation]) -> Void
+        completion: @escaping @MainActor @Sendable ([Annotation]) -> Void
     ) {
         let cgImage = cropToCGImage(screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect)
         guard let cgImage = cgImage else { completion([]); return }

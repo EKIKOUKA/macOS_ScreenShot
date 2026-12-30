@@ -2,19 +2,19 @@ import AVFoundation
 import CryptoKit
 import XCTest
 
-final class AudioTrackMixerTests: XCTestCase {
-    private var directory: URL!
-    override func setUpWithError() throws {
+nonisolated final class AudioTrackMixerTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func source() async throws -> URL {
+    @MainActor private func source() async throws -> URL {
         try await RecordingMediaFixture.mixedMovie(in: directory)
     }
 
-    private func compressedVideo(_ url: URL) throws -> (String, [Double], CGAffineTransform) {
+    @MainActor private func compressedVideo(_ url: URL) throws -> (String, [Double], CGAffineTransform) {
         let asset = AVAsset(url: url)
         let track = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
         let reader = try AVAssetReader(asset: asset)
@@ -41,7 +41,7 @@ final class AudioTrackMixerTests: XCTestCase {
         return (hash.finalize().description, times, track.preferredTransform)
     }
 
-    private func audio(_ url: URL, channel: Int = 0) throws -> [Float] {
+    @MainActor private func audio(_ url: URL, channel: Int = 0) throws -> [Float] {
         let asset = AVAsset(url: url)
         let tracks = asset.tracks(withMediaType: .audio)
         XCTAssertEqual(tracks.count, 1, "The result must be one playable mix, not two separate tracks")
@@ -69,7 +69,7 @@ final class AudioTrackMixerTests: XCTestCase {
         return result
     }
 
-    private func amplitude(_ samples: [Float], frequency: Double) -> Double {
+    @MainActor private func amplitude(_ samples: [Float], frequency: Double) -> Double {
         // Omit encoder priming and the end pad. Phase-independent correlation
         // identifies the tones despite AAC's small sample/phase differences.
         let range = 12_000..<min(84_000, samples.count)
@@ -83,7 +83,7 @@ final class AudioTrackMixerTests: XCTestCase {
         return 2 * sqrt(real * real + imaginary * imaginary) / Double(range.count)
     }
 
-    func testVolumesAndMuteAreAppliedToOneAACTrackWithoutReencodingVideo() async throws {
+    @MainActor func testVolumesAndMuteAreAppliedToOneAACTrackWithoutReencodingVideo() async throws {
         let source = try await source()
         let sourceBytes = try Data(contentsOf: source)
         let originalVideo = try compressedVideo(source)
@@ -120,7 +120,7 @@ final class AudioTrackMixerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), sourceBytes, "Mixing must retain the original take")
     }
 
-    func testCancellationAndInvalidVolumesDoNotPublishOrAlterTheOriginal() async throws {
+    @MainActor func testCancellationAndInvalidVolumesDoNotPublishOrAlterTheOriginal() async throws {
         let source = try await source()
         let original = try Data(contentsOf: source)
         let destination = directory.appendingPathComponent("cancelled.mp4")
@@ -139,7 +139,7 @@ final class AudioTrackMixerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 
-    func testMixCannotOverwriteTheOriginalOrAnExistingDestination() async throws {
+    @MainActor func testMixCannotOverwriteTheOriginalOrAnExistingDestination() async throws {
         let source = try await source()
         let original = try Data(contentsOf: source)
         do {
@@ -156,7 +156,7 @@ final class AudioTrackMixerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 
-    func testAppCancellationTokenPreventsPublicationEvenWithoutCancellingTheTask() async throws {
+    @MainActor func testAppCancellationTokenPreventsPublicationEvenWithoutCancellingTheTask() async throws {
         let source = try await source()
         let original = try Data(contentsOf: source)
         let destination = directory.appendingPathComponent("token-cancelled.mp4")
@@ -172,7 +172,7 @@ final class AudioTrackMixerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 
-    func testVideoOrientationSurvivesTheAudioMix() async throws {
+    @MainActor func testVideoOrientationSurvivesTheAudioMix() async throws {
         let source = try await source()
         let asset = AVAsset(url: source)
         let composition = AVMutableComposition()
@@ -198,7 +198,7 @@ final class AudioTrackMixerTests: XCTestCase {
         XCTAssertEqual(after.0, before.0)
     }
 
-    func testCancellationAfterThePumpStartsPreservesTheSourceAndPublishesNothing() async throws {
+    @MainActor func testCancellationAfterThePumpStartsPreservesTheSourceAndPublishesNothing() async throws {
         let source = try await source()
         let original = try Data(contentsOf: source)
         let destination = directory.appendingPathComponent("cancel-after-start.mp4")
@@ -217,7 +217,7 @@ final class AudioTrackMixerTests: XCTestCase {
     }
 }
 
-private final class MixCancellation: @unchecked Sendable {
+nonisolated private final class MixCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var callbacks = 0
     private var cancel: (() -> Void)?

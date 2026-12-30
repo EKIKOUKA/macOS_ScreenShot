@@ -4,15 +4,14 @@ import XCTest
 /// Where a pin opens. The default keeps the long-standing centered placement;
 /// the capture-location option (#331) must put the pin back over the pixels it
 /// was captured from without ever leaving it off screen.
-@MainActor
-final class PinPlacementTests: XCTestCase {
+nonisolated final class PinPlacementTests: MainActorTestCase, @unchecked Sendable {
 
-    private let main = NSRect(x: 0, y: 0, width: 1440, height: 900)
-    private let mainVisible = NSRect(x: 0, y: 70, width: 1440, height: 805)
+    @MainActor private let main = NSRect(x: 0, y: 0, width: 1440, height: 900)
+    @MainActor private let mainVisible = NSRect(x: 0, y: 70, width: 1440, height: 805)
     /// An external display to the left of and above the main one.
-    private let external = NSRect(x: -1920, y: 300, width: 1920, height: 1080)
+    @MainActor private let external = NSRect(x: -1920, y: 300, width: 1920, height: 1080)
 
-    private func frame(
+    @MainActor private func frame(
         _ size: NSSize,
         source: NSRect?,
         contentOrigin: NSPoint? = nil,
@@ -28,25 +27,25 @@ final class PinPlacementTests: XCTestCase {
         )
     }
 
-    private func centered(_ size: NSSize) -> NSRect {
+    @MainActor private func centered(_ size: NSSize) -> NSRect {
         NSRect(x: mainVisible.midX - size.width / 2, y: mainVisible.midY - size.height / 2,
                width: size.width, height: size.height)
     }
 
-    private func assertOnScreen(_ rect: NSRect, _ screen: NSRect, file: StaticString = #filePath, line: UInt = #line) {
+    @MainActor private func assertOnScreen(_ rect: NSRect, _ screen: NSRect, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(screen.insetBy(dx: -0.001, dy: -0.001).contains(rect), "\(rect) left \(screen)",
                       file: file, line: line)
     }
 
     // MARK: - Default placement
 
-    func testScreenCenterIgnoresTheSourceRect() {
+    @MainActor func testScreenCenterIgnoresTheSourceRect() {
         let size = NSSize(width: 300, height: 200)
         XCTAssertEqual(frame(size, source: NSRect(x: 10, y: 10, width: 300, height: 200), placement: .screenCenter),
                        centered(size))
     }
 
-    func testScreenCenterStillCapsAtEightyPercent() {
+    @MainActor func testScreenCenterStillCapsAtEightyPercent() {
         let result = frame(NSSize(width: 2880, height: 1800), source: nil, placement: .screenCenter)
         XCTAssertEqual(result.height, mainVisible.height * 0.8, accuracy: 0.001)
         XCTAssertEqual(result.width, mainVisible.height * 0.8 * 1.6, accuracy: 0.001)
@@ -54,19 +53,19 @@ final class PinPlacementTests: XCTestCase {
         XCTAssertEqual(result.midY, mainVisible.midY, accuracy: 0.001)
     }
 
-    func testPinsWithoutASourceRectStayCentered() {
+    @MainActor func testPinsWithoutASourceRectStayCentered() {
         let size = NSSize(width: 300, height: 200)
         XCTAssertEqual(frame(size, source: nil), centered(size))
     }
 
     // MARK: - Capture location
 
-    func testSelectionSizedImageLandsExactlyOverItsSource() {
+    @MainActor func testSelectionSizedImageLandsExactlyOverItsSource() {
         let source = NSRect(x: 120.5, y: 340, width: 300, height: 200)
         XCTAssertEqual(frame(source.size, source: source), source)
     }
 
-    func testFullScreenCaptureKeepsTheEightyPercentCap() {
+    @MainActor func testFullScreenCaptureKeepsTheEightyPercentCap() {
         let result = frame(main.size, source: main)
         XCTAssertEqual(result.width, main.width * 0.8, accuracy: 0.001)
         XCTAssertEqual(result.height, main.height * 0.8, accuracy: 0.001)
@@ -74,12 +73,12 @@ final class PinPlacementTests: XCTestCase {
         XCTAssertEqual(result.midY, main.midY, accuracy: 0.001)
     }
 
-    func testSelectionWithinTheCapIsNotScaled() {
+    @MainActor func testSelectionWithinTheCapIsNotScaled() {
         let source = NSRect(x: 100, y: 50, width: main.width * 0.8, height: main.height * 0.8)
         XCTAssertEqual(frame(source.size, source: source), source)
     }
 
-    func testPaddedImageWithoutAContentOriginIsCenteredOnTheSelection() {
+    @MainActor func testPaddedImageWithoutAContentOriginIsCenteredOnTheSelection() {
         let source = NSRect(x: 500, y: 400, width: 300, height: 200)
         let result = frame(NSSize(width: 380, height: 280), source: source)
         XCTAssertEqual(result.midX, source.midX, accuracy: 0.001)
@@ -87,7 +86,7 @@ final class PinPlacementTests: XCTestCase {
         XCTAssertEqual(result.size, NSSize(width: 380, height: 280))
     }
 
-    func testBeautifiedContentGoesBackOverItsSelection() {
+    @MainActor func testBeautifiedContentGoesBackOverItsSelection() {
         let source = NSRect(x: 500, y: 300, width: 300, height: 200)
         for mode in [BeautifyMode.window, .rounded] {
             var config = BeautifyConfig()
@@ -102,7 +101,7 @@ final class PinPlacementTests: XCTestCase {
         }
     }
 
-    func testContentRectMatchesTheRenderedLayout() {
+    @MainActor func testContentRectMatchesTheRenderedLayout() {
         var config = BeautifyConfig()
         config.padding = 40
         let size = NSSize(width: 300, height: 200)
@@ -121,14 +120,14 @@ final class PinPlacementTests: XCTestCase {
         XCTAssertGreaterThan(window.size.height - content.maxY, content.minY)
     }
 
-    func testPaddingPastTheScreenEdgeIsPushedBackOnScreen() {
+    @MainActor func testPaddingPastTheScreenEdgeIsPushedBackOnScreen() {
         let source = NSRect(x: 0, y: 700, width: 300, height: 200)
         let result = frame(NSSize(width: 380, height: 280), source: source)
         XCTAssertEqual(result.size, NSSize(width: 380, height: 280))
         assertOnScreen(result, main)
     }
 
-    func testPixelSnappingPastTheEdgeStillClamps() {
+    @MainActor func testPixelSnappingPastTheEdgeStillClamps() {
         // A 2x selection snapped to 440.5 + 1000 ends half a point past the
         // screen. That sliver must not count as spanning a display.
         let source = NSRect(x: 440.5, y: 0, width: 1000, height: 100)
@@ -140,7 +139,7 @@ final class PinPlacementTests: XCTestCase {
         }
     }
 
-    func testSelectionOvershootingIntoNoDisplayIsClamped() {
+    @MainActor func testSelectionOvershootingIntoNoDisplayIsClamped() {
         // Repositioning a selection with Space can carry it past an edge with no neighbour.
         let source = NSRect(x: 1400, y: 400, width: 90, height: 60)
         let result = frame(source.size, source: source, screens: [main])
@@ -148,31 +147,31 @@ final class PinPlacementTests: XCTestCase {
         assertOnScreen(result, main)
     }
 
-    func testUsesTheDisplayItWasCapturedFrom() {
+    @MainActor func testUsesTheDisplayItWasCapturedFrom() {
         let source = NSRect(x: -1800, y: 1200, width: 400, height: 150)
         XCTAssertEqual(frame(source.size, source: source), source)
         XCTAssertEqual(frame(NSSize(width: 480, height: 230), source: source).maxY, external.maxY, accuracy: 0.001)
     }
 
-    func testSelectionSpanningDisplaysStaysWhereItWas() {
+    @MainActor func testSelectionSpanningDisplaysStaysWhereItWas() {
         let source = NSRect(x: -200, y: 400, width: 600, height: 300)
         XCTAssertEqual(frame(source.size, source: source), source)
     }
 
-    func testBeautifiedSelectionSpanningDisplaysKeepsItsContentInPlace() {
+    @MainActor func testBeautifiedSelectionSpanningDisplaysKeepsItsContentInPlace() {
         let source = NSRect(x: -200, y: 400, width: 600, height: 300)
         let result = frame(NSSize(width: 696, height: 424), source: source, contentOrigin: NSPoint(x: 48, y: 48))
         XCTAssertEqual(result, NSRect(x: -248, y: 352, width: 696, height: 424))
     }
 
-    func testImageLargerThanTheCapIsScaledToFit() {
+    @MainActor func testImageLargerThanTheCapIsScaledToFit() {
         let result = frame(NSSize(width: 1600, height: 1000), source: main)
         XCTAssertEqual(result.width / result.height, 1.6, accuracy: 0.001)
         XCTAssertEqual(result.width, main.width * 0.8, accuracy: 0.001)
         assertOnScreen(result, main)
     }
 
-    func testSourceOnADisconnectedDisplayFallsBackToCenter() {
+    @MainActor func testSourceOnADisconnectedDisplayFallsBackToCenter() {
         let size = NSSize(width: 300, height: 200)
         XCTAssertEqual(frame(size, source: NSRect(x: 5000, y: 5000, width: 300, height: 200)), centered(size))
     }
@@ -181,7 +180,7 @@ final class PinPlacementTests: XCTestCase {
 
     /// The pin's frame is the snapped selection, so it must be exactly the
     /// region the capture rendered, on Retina and 1x displays alike.
-    func testSnappedSelectionMatchesTheCapturedImage() throws {
+    @MainActor func testSnappedSelectionMatchesTheCapturedImage() throws {
         for scale in [1, 2] {
             let view = OverlayView()
             view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
@@ -210,7 +209,7 @@ final class PinPlacementTests: XCTestCase {
 
     // MARK: - Preference
 
-    func testPreferenceDefaultsToScreenCenter() {
+    @MainActor func testPreferenceDefaultsToScreenCenter() {
         withDefaults([PinPlacement.userDefaultsKey: nil]) {
             XCTAssertEqual(PinPlacement.current, .screenCenter)
         }

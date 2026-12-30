@@ -2,14 +2,14 @@ import Cocoa
 import XCTest
 
 /// Number badges: the label a user sees on each numbered annotation.
-final class NumberFormatTests: XCTestCase {
+nonisolated final class NumberFormatTests: MainActorTestCase, @unchecked Sendable {
 
-    func testDecimalIsJustTheNumber() {
+    @MainActor func testDecimalIsJustTheNumber() {
         XCTAssertEqual(NumberFormat.decimal.format(1), "1")
         XCTAssertEqual(NumberFormat.decimal.format(42), "42")
     }
 
-    func testRomanNumerals() {
+    @MainActor func testRomanNumerals() {
         let expected: [Int: String] = [
             1: "I", 4: "IV", 9: "IX", 14: "XIV", 40: "XL", 90: "XC",
             400: "CD", 900: "CM", 1987: "MCMLXXXVII", 3999: "MMMCMXCIX",
@@ -19,7 +19,7 @@ final class NumberFormatTests: XCTestCase {
         }
     }
 
-    func testRomanClampsOutOfRangeValues() {
+    @MainActor func testRomanClampsOutOfRangeValues() {
         // There is no Roman numeral for zero or for 4000+, so the badge falls
         // back to the nearest representable value instead of rendering blank.
         XCTAssertEqual(NumberFormat.roman.format(0), "I")
@@ -28,24 +28,24 @@ final class NumberFormatTests: XCTestCase {
         XCTAssertEqual(NumberFormat.roman.format(99999), "MMMCMXCIX")
     }
 
-    func testAlphabeticBadges() {
+    @MainActor func testAlphabeticBadges() {
         XCTAssertEqual(NumberFormat.alpha.format(1), "A")
         XCTAssertEqual(NumberFormat.alpha.format(26), "Z")
         XCTAssertEqual(NumberFormat.alphaLower.format(1), "a")
         XCTAssertEqual(NumberFormat.alphaLower.format(26), "z")
     }
 
-    func testAlphabeticBadgesWrapAfterZ() {
+    @MainActor func testAlphabeticBadgesWrapAfterZ() {
         XCTAssertEqual(NumberFormat.alpha.format(27), "A", "the 27th badge wraps rather than breaking")
         XCTAssertEqual(NumberFormat.alpha.format(52), "Z")
     }
 
-    func testAlphabeticBadgesHandleZeroAndNegatives() {
+    @MainActor func testAlphabeticBadgesHandleZeroAndNegatives() {
         XCTAssertEqual(NumberFormat.alpha.format(0), "A")
         XCTAssertEqual(NumberFormat.alpha.format(-3), "A")
     }
 
-    func testEveryFormatProducesSomethingForEveryBadge() {
+    @MainActor func testEveryFormatProducesSomethingForEveryBadge() {
         for format in NumberFormat.allCases {
             for number in [-10, 0, 1, 26, 27, 100, 3999, 4000, 10_000] {
                 XCTAssertFalse(format.format(number).isEmpty, "\(format) rendered \(number) as an empty badge")
@@ -56,9 +56,9 @@ final class NumberFormatTests: XCTestCase {
 
 /// Dashed and dotted strokes are fitted to the path length so the pattern ends
 /// cleanly instead of being cut off mid-dash.
-final class LineStyleTests: XCTestCase {
+nonisolated final class LineStyleTests: MainActorTestCase, @unchecked Sendable {
 
-    private func path(lineWidth: CGFloat = 4) -> NSBezierPath {
+    @MainActor private func path(lineWidth: CGFloat = 4) -> NSBezierPath {
         let path = NSBezierPath()
         path.move(to: .zero)
         path.line(to: NSPoint(x: 100, y: 0))
@@ -66,19 +66,19 @@ final class LineStyleTests: XCTestCase {
         return path
     }
 
-    func testSolidLeavesThePathAlone() {
+    @MainActor func testSolidLeavesThePathAlone() {
         let solid = path()
         LineStyle.solid.apply(to: solid)
         XCTAssertEqual(solid.lineWidth, 4)
     }
 
-    func testDottedUsesRoundCapsSoDotsAreCircles() {
+    @MainActor func testDottedUsesRoundCapsSoDotsAreCircles() {
         let dotted = path()
         LineStyle.dotted.apply(to: dotted)
         XCTAssertEqual(dotted.lineCapStyle, .round)
     }
 
-    func testFittingToALengthDoesNotCrashOnDegenerateInput() {
+    @MainActor func testFittingToALengthDoesNotCrashOnDegenerateInput() {
         for length in [0, -10, 0.0001, 1_000_000] as [CGFloat] {
             for style in LineStyle.allCases {
                 let p = path()
@@ -87,14 +87,14 @@ final class LineStyleTests: XCTestCase {
         }
     }
 
-    func testFittingAZeroWidthPath() {
+    @MainActor func testFittingAZeroWidthPath() {
         for style in LineStyle.allCases {
             let p = path(lineWidth: 0)
             style.applyFitted(to: p, pathLength: 100)
         }
     }
 
-    func testEveryStyleIsDistinct() {
+    @MainActor func testEveryStyleIsDistinct() {
         XCTAssertEqual(Set(LineStyle.allCases.map(\.rawValue)).count, LineStyle.allCases.count)
     }
 }
@@ -102,22 +102,22 @@ final class LineStyleTests: XCTestCase {
 /// The launch sweeper deletes files from shared directories. Deleting one file
 /// too many means losing a user's capture, so its two guards — the filename
 /// predicate and the age gate — are worth pinning down.
-final class DirectorySweeperTests: XCTestCase {
+nonisolated final class DirectorySweeperTests: MainActorTestCase, @unchecked Sendable {
 
-    private var directory: URL!
+    @MainActor private var directory: URL!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("macshot-sweeper-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         try? FileManager.default.removeItem(at: directory)
     }
 
     @discardableResult
-    private func makeFile(_ name: String, ageInHours: Double = 0, bytes: Int = 16) throws -> URL {
+    @MainActor private func makeFile(_ name: String, ageInHours: Double = 0, bytes: Int = 16) throws -> URL {
         let url = directory.appendingPathComponent(name)
         try Data(repeating: 0x41, count: bytes).write(to: url)
         if ageInHours > 0 {
@@ -127,11 +127,11 @@ final class DirectorySweeperTests: XCTestCase {
         return url
     }
 
-    private func exists(_ name: String) -> Bool {
+    @MainActor private func exists(_ name: String) -> Bool {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path)
     }
 
-    func testOnlyMatchingFilesAreDeleted() throws {
+    @MainActor func testOnlyMatchingFilesAreDeleted() throws {
         try makeFile("scratch-1.png")
         try makeFile("keep-me.png")
 
@@ -141,7 +141,7 @@ final class DirectorySweeperTests: XCTestCase {
         XCTAssertTrue(exists("keep-me.png"), "a file the predicate rejected must survive")
     }
 
-    func testRecentFilesAreLeftAloneWhenAnAgeGateIsSet() throws {
+    @MainActor func testRecentFilesAreLeftAloneWhenAnAgeGateIsSet() throws {
         try makeFile("old.tmp", ageInHours: 48)
         try makeFile("fresh.tmp")
 
@@ -151,7 +151,7 @@ final class DirectorySweeperTests: XCTestCase {
         XCTAssertTrue(exists("fresh.tmp"), "a file being written right now must not be deleted underneath it")
     }
 
-    func testFreedBytesAreReported() throws {
+    @MainActor func testFreedBytesAreReported() throws {
         try makeFile("a.tmp", ageInHours: 5, bytes: 100)
         try makeFile("b.tmp", ageInHours: 5, bytes: 250)
 
@@ -160,7 +160,7 @@ final class DirectorySweeperTests: XCTestCase {
         XCTAssertEqual(result.bytesFreed, 350)
     }
 
-    func testSubdirectoriesAreNeverDeleted() throws {
+    @MainActor func testSubdirectoriesAreNeverDeleted() throws {
         let subdirectory = directory.appendingPathComponent("nested.tmp")
         try FileManager.default.createDirectory(at: subdirectory, withIntermediateDirectories: true)
 
@@ -170,14 +170,14 @@ final class DirectorySweeperTests: XCTestCase {
                       "a directory must not be swept away by a filename rule")
     }
 
-    func testAMissingDirectoryIsNotAnError() {
+    @MainActor func testAMissingDirectoryIsNotAnError() {
         let missing = directory.appendingPathComponent("does-not-exist")
         let result = DirectorySweeper.sweep(directory: missing, olderThan: nil) { _ in true }
         XCTAssertEqual(result.removed, 0)
         XCTAssertEqual(result.bytesFreed, 0)
     }
 
-    func testAPredicateThatMatchesNothingDeletesNothing() throws {
+    @MainActor func testAPredicateThatMatchesNothingDeletesNothing() throws {
         try makeFile("one.png")
         try makeFile("two.png")
         let result = DirectorySweeper.sweep(directory: directory, olderThan: nil) { _ in false }
@@ -188,26 +188,26 @@ final class DirectorySweeperTests: XCTestCase {
 
 /// Text pinned from the clipboard is rendered to an image; these are the parts
 /// that decide what that image contains.
-final class ClipboardTextPinRendererTests: XCTestCase {
+nonisolated final class ClipboardTextPinRendererTests: MainActorTestCase, @unchecked Sendable {
 
-    func testPlainTextKeepsItsContent() {
+    @MainActor func testPlainTextKeepsItsContent() {
         let attributed = ClipboardTextPinRenderer.plainAttributedString("hello\nworld")
         XCTAssertEqual(attributed.string, "hello\nworld")
         XCTAssertGreaterThan(attributed.length, 0)
     }
 
-    func testPlainTextIsStyledForALightBackground() {
+    @MainActor func testPlainTextIsStyledForALightBackground() {
         let attributed = ClipboardTextPinRenderer.plainAttributedString("x")
         let color = attributed.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         XCTAssertEqual(color, .black, "the pin renders on white, so the text has to be dark")
         XCTAssertNotNil(attributed.attribute(.font, at: 0, effectiveRange: nil))
     }
 
-    func testEmptyTextIsHandled() {
+    @MainActor func testEmptyTextIsHandled() {
         XCTAssertEqual(ClipboardTextPinRenderer.plainAttributedString("").string, "")
     }
 
-    func testAttachmentsAreDetected() {
+    @MainActor func testAttachmentsAreDetected() {
         let withImage = NSMutableAttributedString(string: "before ")
         let attachment = NSTextAttachment()
         attachment.image = ImageProbe.solidImage(width: 4, height: 4)
@@ -215,19 +215,19 @@ final class ClipboardTextPinRendererTests: XCTestCase {
         XCTAssertTrue(ClipboardTextPinRenderer.containsAttachments(withImage))
     }
 
-    func testPlainTextHasNoAttachments() {
+    @MainActor func testPlainTextHasNoAttachments() {
         XCTAssertFalse(ClipboardTextPinRenderer.containsAttachments(NSAttributedString(string: "just text")))
         XCTAssertFalse(ClipboardTextPinRenderer.containsAttachments(NSAttributedString(string: "")))
     }
 
-    func testRenderingProducesAnImageForOrdinaryText() {
+    @MainActor func testRenderingProducesAnImageForOrdinaryText() {
         let image = ClipboardTextPinRenderer.render(ClipboardTextPinRenderer.plainAttributedString("Pinned note"))
         XCTAssertNotNil(image)
         XCTAssertGreaterThan(image?.size.width ?? 0, 0)
         XCTAssertGreaterThan(image?.size.height ?? 0, 0)
     }
 
-    func testRenderingHandlesAwkwardText() {
+    @MainActor func testRenderingHandlesAwkwardText() {
         for text in ["", "   ", "\n\n\n", String(repeating: "word ", count: 2_000), "🎉", "العربية"] {
             _ = ClipboardTextPinRenderer.render(ClipboardTextPinRenderer.plainAttributedString(text))
         }
@@ -235,13 +235,13 @@ final class ClipboardTextPinRendererTests: XCTestCase {
 }
 
 /// Build-variant flags decide whether upload UI exists at all.
-final class BuildVariantTests: XCTestCase {
+nonisolated final class BuildVariantTests: MainActorTestCase, @unchecked Sendable {
 
-    func testTheVariantPreservesTheAppName() {
+    @MainActor func testTheVariantPreservesTheAppName() {
         XCTAssertEqual(BuildVariant.displayName, "macshot")
     }
 
-    func testUploadSettingsOnlyExistInTheOnlineBuild() {
+    @MainActor func testUploadSettingsOnlyExistInTheOnlineBuild() {
         #if OFFLINE
         XCTAssertTrue(BuildVariant.isOffline)
         #else

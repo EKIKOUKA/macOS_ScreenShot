@@ -34,13 +34,13 @@ private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-final class UploadRequestTests: XCTestCase {
-    private var directory: URL!
-    private var defaults: UserDefaults!
-    private var suite: String!
-    private var session: URLSession!
+nonisolated final class UploadRequestTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor private var defaults: UserDefaults!
+    @MainActor private var suite: String!
+    @MainActor private var session: URLSession!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         suite = "macshot-upload-tests-" + UUID().uuidString
@@ -49,40 +49,40 @@ final class UploadRequestTests: XCTestCase {
         configuration.protocolClasses = [UploadFixtureProtocol.self]
         session = URLSession(configuration: configuration)
     }
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         session.invalidateAndCancel()
         UploadFixtureProtocol.lock.lock(); UploadFixtureProtocol.handler = nil; UploadFixtureProtocol.lock.unlock()
         defaults.removePersistentDomain(forName: suite)
         try FileManager.default.removeItem(at: directory)
     }
-    private func respond(_ handler: @escaping (URLRequest, Data) throws -> UploadFixtureProtocol.Reply) {
+    @MainActor private func respond(_ handler: @escaping (URLRequest, Data) throws -> UploadFixtureProtocol.Reply) {
         UploadFixtureProtocol.lock.lock(); UploadFixtureProtocol.handler = handler; UploadFixtureProtocol.lock.unlock()
     }
-    private func s3(pathPrefix: String = "folder+name") -> S3Uploader {
+    @MainActor private func s3(pathPrefix: String = "folder+name") -> S3Uploader {
         S3Uploader(session: session, config: .init(endpoint: "https://upload.example:9443/proxy path", region: "us-east-1",
             bucket: "shots", accessKeyID: "fixture-key", secretAccessKey: "fixture-secret",
             publicURLBase: "https://cdn.example", pathPrefix: pathPrefix, publicRead: true))
     }
-    private func drive(expired: Bool = false) throws -> GoogleDriveUploader {
+    @MainActor private func drive(expired: Bool = false) throws -> GoogleDriveUploader {
         let tokens = directory.appendingPathComponent("tokens.json")
         try JSONSerialization.data(withJSONObject: ["accessToken": "fixture-access", "refreshToken": "refresh+a&b=c",
             "expiry": Date().timeIntervalSince1970 + (expired ? -60 : 3600)]).write(to: tokens)
         return GoogleDriveUploader(session: session, tokenFileURL: tokens, defaults: defaults, retryDelayNanoseconds: 0)
     }
-    private func upload(_ uploader: S3Uploader, _ payload: UploadPayload, name: String) async throws -> String {
+    @MainActor private func upload(_ uploader: S3Uploader, _ payload: UploadPayload, name: String) async throws -> String {
         defer { withExtendedLifetime(uploader) {} }
         return try await withCheckedThrowingContinuation { continuation in
             uploader.upload(payload: payload, filename: name, contentType: "video/mp4") { continuation.resume(with: $0) }
         }
     }
-    private func upload(_ uploader: GoogleDriveUploader, _ payload: UploadPayload, name: String = "clip.mp4") async throws -> String {
+    @MainActor private func upload(_ uploader: GoogleDriveUploader, _ payload: UploadPayload, name: String = "clip.mp4") async throws -> String {
         defer { withExtendedLifetime(uploader) {} }
         return try await withCheckedThrowingContinuation { continuation in
             uploader.upload(payload: payload, filename: name, mimeType: "video/mp4") { continuation.resume(with: $0) }
         }
     }
 
-    func testS3SignsTheExactBodyAndEscapedProxyPath() async throws {
+    @MainActor func testS3SignsTheExactBodyAndEscapedProxyPath() async throws {
         let data = Data("owned bytes".utf8)
         let received = expectation(description: "S3 request")
         respond { request, body in
@@ -103,7 +103,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testS3ExpandsDatePrefixInRequestAndPublicLink() async throws {
+    @MainActor func testS3ExpandsDatePrefixInRequestAndPublicLink() async throws {
         let received = expectation(description: "S3 dated paths")
         received.expectedFulfillmentCount = 2
         let lock = NSLock()
@@ -129,7 +129,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testPreparedBodyOutlivesChangedOrDeletedSourceAndCleansUp() async throws {
+    @MainActor func testPreparedBodyOutlivesChangedOrDeletedSourceAndCleansUp() async throws {
         let source = directory.appendingPathComponent("source.mp4")
         let bytes = Data(repeating: 0xAB, count: 3 * UploadPayload.chunkSize + 19)
         try bytes.write(to: source)
@@ -147,7 +147,7 @@ final class UploadRequestTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: bodyURL.path))
     }
 
-    func testDriveRetryKeepsBodyAndGeneratedIDAfterSourceDeletion() async throws {
+    @MainActor func testDriveRetryKeepsBodyAndGeneratedIDAfterSourceDeletion() async throws {
         let source = directory.appendingPathComponent("source.mp4")
         let bytes = Data("original video bytes".utf8)
         try bytes.write(to: source)
@@ -175,7 +175,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testDriveRefreshUsesFormEncodingAndRespectsHTTPFailure() async throws {
+    @MainActor func testDriveRefreshUsesFormEncodingAndRespectsHTTPFailure() async throws {
         let uploader = try drive(expired: true)
         respond { request, body in
             XCTAssertEqual(request.url?.path, "/token")
@@ -188,7 +188,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testDriveRefreshesAnExpiredUploadTokenWithoutChangingTheRequestBody() async throws {
+    @MainActor func testDriveRefreshesAnExpiredUploadTokenWithoutChangingTheRequestBody() async throws {
         let uploader = try drive()
         let lock = NSLock()
         var bodies: [Data] = []
@@ -220,7 +220,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testEachProgressDelegateRetainsItsOwnCallback() async {
+    @MainActor func testEachProgressDelegateRetainsItsOwnCallback() async {
         let first = expectation(description: "first progress")
         let second = expectation(description: "second progress")
         let a = UploadTransport.ProgressDelegate { value in XCTAssertEqual(value, 0.25); first.fulfill() }
@@ -231,7 +231,7 @@ final class UploadRequestTests: XCTestCase {
         await fulfillment(of: [first, second], timeout: 5)
     }
 
-    func testSigningOutWhileFolderSearchRunsCannotContinueTheUpload() async throws {
+    @MainActor func testSigningOutWhileFolderSearchRunsCannotContinueTheUpload() async throws {
         let uploader = try drive()
         let searching = expectation(description: "folder lookup started")
         let gate = DispatchSemaphore(value: 0)
@@ -253,7 +253,7 @@ final class UploadRequestTests: XCTestCase {
         XCTAssertFalse(MediaExportCoordinator.shared.hasActiveJobs)
     }
 
-    func testSigningOutDuringRefreshDoesNotRestoreTokens() async throws {
+    @MainActor func testSigningOutDuringRefreshDoesNotRestoreTokens() async throws {
         let uploader = try drive(expired: true)
         let refreshing = expectation(description: "refresh started")
         let gate = DispatchSemaphore(value: 0)
@@ -272,7 +272,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testConcurrentDriveUploadsShareFolderLookupButKeepTheirOwnBodies() async throws {
+    @MainActor func testConcurrentDriveUploadsShareFolderLookupButKeepTheirOwnBodies() async throws {
         let uploader = try drive()
         let lock = NSLock()
         var searches = 0, creates = 0, ids = 0
@@ -312,7 +312,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testImgbbSendsTheOwnedPNGAsBinaryMultipart() async throws {
+    @MainActor func testImgbbSendsTheOwnedPNGAsBinaryMultipart() async throws {
         let image = ImageProbe.solidImage(width: 31, height: 19, color: CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
         respond { request, body in
             XCTAssertEqual(request.httpMethod, "POST")
@@ -335,7 +335,7 @@ final class UploadRequestTests: XCTestCase {
         await MediaExportCoordinator.shared.waitUntilIdle()
     }
 
-    func testFinishedProgressCannotOverwriteACompletedStatus() async {
+    @MainActor func testFinishedProgressCannotOverwriteACompletedStatus() async {
         var delivered = false
         let delegate = UploadTransport.ProgressDelegate { _ in delivered = true }
         let task = session.dataTask(with: URL(string: "https://fixture.invalid")!)

@@ -9,10 +9,9 @@ import XCTest
 /// toolbar chrome (in both overlay and detached editor modes), `isPointOnChrome`
 /// must report true and `drawingCursorPoint` must be cleared so the system arrow
 /// stays visible on top of the options bar instead of the dot sliding underneath.
-@MainActor
-final class PencilCursorChromeTests: XCTestCase {
+nonisolated final class PencilCursorChromeTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeMouseMovedEvent(at point: NSPoint) throws -> NSEvent {
+    @MainActor private func makeMouseMovedEvent(at point: NSPoint) throws -> NSEvent {
         try XCTUnwrap(NSEvent.mouseEvent(
             with: .mouseMoved,
             location: point,
@@ -26,7 +25,7 @@ final class PencilCursorChromeTests: XCTestCase {
         ))
     }
 
-    private func makeEditorHierarchy(size: NSSize = NSSize(width: 600, height: 400))
+    @MainActor private func makeEditorHierarchy(size: NSSize = NSSize(width: 600, height: 400))
         -> (container: NSView, editor: EditorView, topBar: EditorTopBarView)
     {
         let container = NSView(frame: NSRect(origin: .zero, size: size))
@@ -52,7 +51,7 @@ final class PencilCursorChromeTests: XCTestCase {
         return (container, editor, topBar)
     }
 
-    func testEditorModeRecognizesToolOptionsRowAndTopBarAsChrome() throws {
+    @MainActor func testEditorModeRecognizesToolOptionsRowAndTopBarAsChrome() throws {
         let (container, editor, topBar) = makeEditorHierarchy()
 
         let optionsRow = try XCTUnwrap(
@@ -85,7 +84,7 @@ final class PencilCursorChromeTests: XCTestCase {
         XCTAssertFalse(editor.isPointOnChrome(canvasCenter))
     }
 
-    func testPencilDotPreviewClearsOverToolOptionsRowInEditorMode() throws {
+    @MainActor func testPencilDotPreviewClearsOverToolOptionsRowInEditorMode() throws {
         let (container, editor, _) = makeEditorHierarchy()
 
         let optionsRow = try XCTUnwrap(
@@ -108,7 +107,7 @@ final class PencilCursorChromeTests: XCTestCase {
                        "pencil dot preview must clear when pointer moves onto ToolOptionsRowView")
     }
 
-    func testMarkerDotPreviewClearsOverToolOptionsRowInOverlayMode() throws {
+    @MainActor func testMarkerDotPreviewClearsOverToolOptionsRowInOverlayMode() throws {
         let size = NSSize(width: 600, height: 400)
         let overlay = OverlayView(frame: NSRect(origin: .zero, size: size))
         overlay.screenshotImage = ImageProbe.quadrantImage(width: Int(size.width), height: Int(size.height))
@@ -136,7 +135,7 @@ final class PencilCursorChromeTests: XCTestCase {
         XCTAssertEqual(overlay.drawingCursorPoint, .zero)
     }
 
-    func testToolOptionsRowInstallsCursorTrackingArea() {
+    @MainActor func testToolOptionsRowInstallsCursorTrackingArea() {
         let row = ToolOptionsRowView(frame: NSRect(x: 0, y: 0, width: 240, height: 34))
         row.updateTrackingAreas()
         let hasCursorTracking = row.trackingAreas.contains { ta in

@@ -4,9 +4,9 @@ import XCTest
 /// Geometry that decides what the user can click, drag and select. These run
 /// without a window: `boundingRect`, `hitTest` and `move` are pure functions of
 /// the annotation's own state.
-final class AnnotationGeometryTests: XCTestCase {
+nonisolated final class AnnotationGeometryTests: MainActorTestCase, @unchecked Sendable {
 
-    private func make(
+    @MainActor private func make(
         _ tool: AnnotationTool,
         from start: NSPoint = NSPoint(x: 20, y: 30),
         to end: NSPoint = NSPoint(x: 120, y: 90),
@@ -17,13 +17,13 @@ final class AnnotationGeometryTests: XCTestCase {
 
     // MARK: - boundingRect
 
-    func testBoundingRectIsNormalizedWhateverTheDragDirection() {
+    @MainActor func testBoundingRectIsNormalizedWhateverTheDragDirection() {
         let downLeft = make(.rectangle, from: NSPoint(x: 120, y: 90), to: NSPoint(x: 20, y: 30))
         XCTAssertEqual(downLeft.boundingRect, NSRect(x: 20, y: 30, width: 100, height: 60),
                        "dragging up-left must give the same box as dragging down-right")
     }
 
-    func testBoundingRectCoversBendAndAnchorPoints() {
+    @MainActor func testBoundingRectCoversBendAndAnchorPoints() {
         let bent = make(.line)
         bent.controlPoint = NSPoint(x: 200, y: 400)
         // NSRect.contains excludes the far edges, so check the bounds directly:
@@ -37,7 +37,7 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertEqual(multi.boundingRect.minX, -50)
     }
 
-    func testNumberBoundingRectIsCenteredOnItsCircle() {
+    @MainActor func testNumberBoundingRectIsCenteredOnItsCircle() {
         let number = make(.number, from: NSPoint(x: 100, y: 100), to: NSPoint(x: 100, y: 100), strokeWidth: 4)
         let radius: CGFloat = 8 + 4 * 3
         XCTAssertEqual(number.boundingRect.midX, 100, accuracy: 0.001)
@@ -45,45 +45,45 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertEqual(number.boundingRect.width, radius * 2, accuracy: 0.001)
     }
 
-    func testNumberBoundingRectGrowsToIncludeItsPointer() {
+    @MainActor func testNumberBoundingRectGrowsToIncludeItsPointer() {
         let number = make(.number, from: NSPoint(x: 100, y: 100), to: NSPoint(x: 300, y: 100))
         XCTAssertGreaterThanOrEqual(number.boundingRect.maxX, 300)
     }
 
-    func testZeroSizeAnnotationHasZeroSizeBox() {
+    @MainActor func testZeroSizeAnnotationHasZeroSizeBox() {
         let dot = make(.rectangle, from: NSPoint(x: 5, y: 5), to: NSPoint(x: 5, y: 5))
         XCTAssertEqual(dot.boundingRect, NSRect(x: 5, y: 5, width: 0, height: 0))
     }
 
     // MARK: - hitTest
 
-    func testFilledRectangleIsHitAnywhereInside() {
+    @MainActor func testFilledRectangleIsHitAnywhereInside() {
         let rect = make(.filledRectangle)
         XCTAssertTrue(rect.hitTest(point: NSPoint(x: 70, y: 60)))
         XCTAssertFalse(rect.hitTest(point: NSPoint(x: 300, y: 300)))
     }
 
-    func testOutlinedRectangleIsHitOnItsEdgeButNotItsHollowMiddle() {
+    @MainActor func testOutlinedRectangleIsHitOnItsEdgeButNotItsHollowMiddle() {
         let rect = make(.rectangle)
         rect.rectFillStyle = .stroke
         XCTAssertTrue(rect.hitTest(point: NSPoint(x: 20, y: 60)), "the left edge is part of the shape")
         XCTAssertFalse(rect.hitTest(point: NSPoint(x: 70, y: 60)), "the hollow middle must let clicks through to what's underneath")
     }
 
-    func testFilledRectangleStyleMakesTheMiddleClickable() {
+    @MainActor func testFilledRectangleStyleMakesTheMiddleClickable() {
         let rect = make(.rectangle)
         rect.rectFillStyle = .fill
         XCTAssertTrue(rect.hitTest(point: NSPoint(x: 70, y: 60)))
     }
 
-    func testLineIsHitNearItButNotFarFromIt() {
+    @MainActor func testLineIsHitNearItButNotFarFromIt() {
         let line = make(.line, from: NSPoint(x: 0, y: 0), to: NSPoint(x: 100, y: 0))
         XCTAssertTrue(line.hitTest(point: NSPoint(x: 50, y: 3)))
         XCTAssertFalse(line.hitTest(point: NSPoint(x: 50, y: 40)))
         XCTAssertFalse(line.hitTest(point: NSPoint(x: 200, y: 0)), "past the end of the segment is a miss")
     }
 
-    func testLineHitTestFollowsItsBend() {
+    @MainActor func testLineHitTestFollowsItsBend() {
         let line = make(.line, from: NSPoint(x: 0, y: 0), to: NSPoint(x: 100, y: 0))
         line.controlPoint = NSPoint(x: 50, y: 100)
         // Drawn as a cubic with both control points on the bend handle, so the
@@ -97,7 +97,7 @@ final class AnnotationGeometryTests: XCTestCase {
                        "the straight path is no longer where the line is drawn")
     }
 
-    func testMultiAnchorArrowIsHitAlongEverySegment() {
+    @MainActor func testMultiAnchorArrowIsHitAlongEverySegment() {
         let arrow = make(.arrow, from: NSPoint(x: 0, y: 0), to: NSPoint(x: 100, y: 100))
         arrow.anchorPoints = [NSPoint(x: 0, y: 0), NSPoint(x: 100, y: 0), NSPoint(x: 100, y: 100)]
         XCTAssertTrue(arrow.hitTest(point: NSPoint(x: 50, y: 1)), "first leg")
@@ -105,18 +105,18 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertFalse(arrow.hitTest(point: NSPoint(x: 40, y: 60)), "inside the corner is not on the path")
     }
 
-    func testPencilHitTestFollowsTheStroke() {
+    @MainActor func testPencilHitTestFollowsTheStroke() {
         let pencil = make(.pencil)
         pencil.points = [NSPoint(x: 0, y: 0), NSPoint(x: 10, y: 10), NSPoint(x: 20, y: 40)]
         XCTAssertTrue(pencil.hitTest(point: NSPoint(x: 10, y: 12)))
         XCTAssertFalse(pencil.hitTest(point: NSPoint(x: 100, y: 100)))
     }
 
-    func testPencilWithNoPointsIsNeverHit() {
+    @MainActor func testPencilWithNoPointsIsNeverHit() {
         XCTAssertFalse(make(.pencil).hitTest(point: NSPoint(x: 20, y: 30)))
     }
 
-    func testMarkerHasAWiderHitAreaThanAPencil() {
+    @MainActor func testMarkerHasAWiderHitAreaThanAPencil() {
         let stroke = [NSPoint(x: 0, y: 0), NSPoint(x: 100, y: 0)]
         let pencil = make(.pencil, strokeWidth: 6)
         pencil.points = stroke
@@ -127,39 +127,39 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertTrue(marker.hitTest(point: offEdge), "the highlighter draws ~6x wider, so it must hit test wider")
     }
 
-    func testEllipseIsHitOnItsRimAndMissesTheCorners() {
+    @MainActor func testEllipseIsHitOnItsRimAndMissesTheCorners() {
         let ellipse = make(.ellipse, from: NSPoint(x: 0, y: 0), to: NSPoint(x: 200, y: 100))
         XCTAssertTrue(ellipse.hitTest(point: NSPoint(x: 100, y: 100)), "top of the rim")
         XCTAssertFalse(ellipse.hitTest(point: NSPoint(x: 2, y: 98)), "the box corner is outside the ellipse")
         XCTAssertFalse(ellipse.hitTest(point: NSPoint(x: 100, y: 50)), "an outlined ellipse is hollow")
     }
 
-    func testFilledEllipseIsHitInTheMiddle() {
+    @MainActor func testFilledEllipseIsHitInTheMiddle() {
         let ellipse = make(.ellipse, from: NSPoint(x: 0, y: 0), to: NSPoint(x: 200, y: 100))
         ellipse.rectFillStyle = .fill
         XCTAssertTrue(ellipse.hitTest(point: NSPoint(x: 100, y: 50)))
     }
 
-    func testDegenerateEllipseIsNotHit() {
+    @MainActor func testDegenerateEllipseIsNotHit() {
         let flat = make(.ellipse, from: NSPoint(x: 0, y: 0), to: NSPoint(x: 0, y: 0))
         XCTAssertFalse(flat.hitTest(point: .zero), "a zero-size ellipse must not divide by zero or claim the click")
     }
 
-    func testTextIsHitInsideItsBox() {
+    @MainActor func testTextIsHitInsideItsBox() {
         let text = make(.text)
         text.textDrawRect = NSRect(x: 10, y: 10, width: 100, height: 40)
         XCTAssertTrue(text.hitTest(point: NSPoint(x: 50, y: 30)))
         XCTAssertFalse(text.hitTest(point: NSPoint(x: 200, y: 30)))
     }
 
-    func testNumberIsHitOnItsCircleAndOnItsPointer() {
+    @MainActor func testNumberIsHitOnItsCircleAndOnItsPointer() {
         let number = make(.number, from: NSPoint(x: 100, y: 100), to: NSPoint(x: 300, y: 100))
         XCTAssertTrue(number.hitTest(point: NSPoint(x: 100, y: 100)), "the badge itself")
         XCTAssertTrue(number.hitTest(point: NSPoint(x: 250, y: 100)), "the pointer line")
         XCTAssertFalse(number.hitTest(point: NSPoint(x: 250, y: 200)))
     }
 
-    func testRootedLoupeIsHitOnBothItsCircles() {
+    @MainActor func testRootedLoupeIsHitOnBothItsCircles() {
         let loupe = make(.loupe, from: NSPoint(x: 0, y: 0), to: NSPoint(x: 100, y: 100))
         loupe.loupeSourceRect = NSRect(x: 300, y: 300, width: 40, height: 40)
         XCTAssertTrue(loupe.hitTest(point: NSPoint(x: 50, y: 50)), "the lens")
@@ -167,7 +167,7 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertFalse(loupe.hitTest(point: NSPoint(x: 200, y: 200)))
     }
 
-    func testRotatedRectangleHitTestsInItsRotatedFrame() {
+    @MainActor func testRotatedRectangleHitTestsInItsRotatedFrame() {
         let rect = make(.rectangle, from: NSPoint(x: 0, y: 40), to: NSPoint(x: 200, y: 60))
         rect.rectFillStyle = .fill
         rect.rotation = .pi / 2  // now a tall thin bar through the same center
@@ -175,12 +175,12 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertFalse(rect.hitTest(point: NSPoint(x: 190, y: 50)), "…and no longer covers its old right edge")
     }
 
-    func testSelectAndTranslateAreNotHitTestable() {
+    @MainActor func testSelectAndTranslateAreNotHitTestable() {
         XCTAssertFalse(make(.select).hitTest(point: NSPoint(x: 50, y: 50)))
         XCTAssertFalse(make(.translateOverlay).hitTest(point: NSPoint(x: 50, y: 50)))
     }
 
-    func testOnlyRealAnnotationsAreMovable() {
+    @MainActor func testOnlyRealAnnotationsAreMovable() {
         XCTAssertFalse(make(.select).isMovable)
         XCTAssertFalse(make(.translateOverlay).isMovable)
         for tool in AnnotationTool.allCases where tool != .select && tool != .translateOverlay {
@@ -190,7 +190,7 @@ final class AnnotationGeometryTests: XCTestCase {
 
     // MARK: - move
 
-    func testMoveShiftsEveryPieceOfGeometryTogether() {
+    @MainActor func testMoveShiftsEveryPieceOfGeometryTogether() {
         let ann = make(.pencil)
         ann.points = [NSPoint(x: 0, y: 0), NSPoint(x: 10, y: 10)]
         ann.controlPoint = NSPoint(x: 5, y: 5)
@@ -207,7 +207,7 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertEqual(ann.textDrawRect.origin, NSPoint(x: 10, y: -1))
     }
 
-    func testMoveKeepsTheBoxTheSameSize() {
+    @MainActor func testMoveKeepsTheBoxTheSameSize() {
         let ann = make(.rectangle)
         let before = ann.boundingRect
         ann.move(dx: 100, dy: 200)
@@ -216,7 +216,7 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertEqual(after.origin, NSPoint(x: before.origin.x + 100, y: before.origin.y + 200))
     }
 
-    func testMoveIsReversible() {
+    @MainActor func testMoveIsReversible() {
         let ann = make(.arrow)
         ann.points = [NSPoint(x: 1, y: 2)]
         let before = Reflect.describedProperties(of: ann)
@@ -225,7 +225,7 @@ final class AnnotationGeometryTests: XCTestCase {
         XCTAssertEqual(Reflect.describedProperties(of: ann), before)
     }
 
-    func testMoveLeavesTheRootedLoupeSourceInPlace() {
+    @MainActor func testMoveLeavesTheRootedLoupeSourceInPlace() {
         let loupe = make(.loupe)
         loupe.loupeSourceRect = NSRect(x: 300, y: 300, width: 40, height: 40)
         loupe.move(dx: 50, dy: 50)
@@ -233,7 +233,7 @@ final class AnnotationGeometryTests: XCTestCase {
                        "dragging the lens must leave the magnified spot where it is (#197)")
     }
 
-    func testMoveKeepsHitTestingConsistent() {
+    @MainActor func testMoveKeepsHitTestingConsistent() {
         let rect = make(.filledRectangle)
         XCTAssertTrue(rect.hitTest(point: NSPoint(x: 70, y: 60)))
         rect.move(dx: 500, dy: 0)
@@ -243,20 +243,20 @@ final class AnnotationGeometryTests: XCTestCase {
 
     // MARK: - waypoints
 
-    func testWaypointsFallBackToTheEndpoints() {
+    @MainActor func testWaypointsFallBackToTheEndpoints() {
         let line = make(.line)
         XCTAssertEqual(line.waypoints, [line.startPoint, line.endPoint])
         XCTAssertFalse(line.hasMultiAnchor)
     }
 
-    func testTwoAnchorsAreNotAMultiAnchorPath() {
+    @MainActor func testTwoAnchorsAreNotAMultiAnchorPath() {
         let line = make(.line)
         line.anchorPoints = [NSPoint(x: 0, y: 0), NSPoint(x: 1, y: 1)]
         XCTAssertFalse(line.hasMultiAnchor, "a start and an end is just a straight line")
         XCTAssertEqual(line.waypoints.count, 2)
     }
 
-    func testThreeAnchorsMakeAMultiAnchorPath() {
+    @MainActor func testThreeAnchorsMakeAMultiAnchorPath() {
         let line = make(.line)
         line.anchorPoints = [NSPoint(x: 0, y: 0), NSPoint(x: 1, y: 1), NSPoint(x: 2, y: 0)]
         XCTAssertTrue(line.hasMultiAnchor)
@@ -265,7 +265,7 @@ final class AnnotationGeometryTests: XCTestCase {
 
     // MARK: - Rotation support
 
-    func testOnlyShapesWithAFrameSupportRotation() {
+    @MainActor func testOnlyShapesWithAFrameSupportRotation() {
         for tool in [AnnotationTool.rectangle, .filledRectangle, .ellipse, .stamp, .text, .number] {
             XCTAssertTrue(make(tool).supportsRotation, "\(tool) has a frame and should rotate")
         }

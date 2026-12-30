@@ -15,7 +15,7 @@ import os
 /// nonisolated; it's compared on the recording queue, not the main actor.
 enum MP4WriterMode: Int, Sendable { case recording, paused, finishing, finished }
 
-final class MP4WriterSession: @unchecked Sendable {
+nonisolated final class MP4WriterSession: @unchecked Sendable {
     let queue: DispatchQueue
     private var mode: MP4WriterMode = .recording
     private var pauseOffset: CMTime = .zero

@@ -1,18 +1,17 @@
 import AVFoundation
 import XCTest
 
-@MainActor
-final class VideoExportJobTests: XCTestCase {
-    private var directory: URL!
+nonisolated final class VideoExportJobTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func prepare(source: URL, high: Bool, lease: TemporaryMediaLease? = nil) throws -> VideoExportJob {
+    @MainActor private func prepare(source: URL, high: Bool, lease: TemporaryMediaLease? = nil) throws -> VideoExportJob {
         let asset = AVAsset(url: source)
         let range = CMTimeRange(start: CMTime(value: 1, timescale: 2), duration: CMTime(value: 1, timescale: 1))
         if high {
@@ -32,7 +31,7 @@ final class VideoExportJobTests: XCTestCase {
         return VideoExportJob(request: request, sourceLease: lease)
     }
 
-    func testBothBackendsRetainSourceAcrossDestinationSetupAndAreSingleUse() async throws {
+    @MainActor func testBothBackendsRetainSourceAcrossDestinationSetupAndAreSingleUse() async throws {
         for high in [false, true] {
             let source = try await RecordingMediaFixture.mixedMovie(in: directory)
             let cleanup = DispatchQueue(label: "VideoExportJobTests.cleanup")
@@ -77,7 +76,7 @@ final class VideoExportJobTests: XCTestCase {
         }
     }
 
-    func testBothBackendsPreserveExistingDestination() async throws {
+    @MainActor func testBothBackendsPreserveExistingDestination() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let output = directory.appendingPathComponent("existing.mp4")
         let original = Data("Existing user's file".utf8)
@@ -90,7 +89,7 @@ final class VideoExportJobTests: XCTestCase {
         }
     }
 
-    func testBothBackendsHonorCancellationBeforeCreatingOutput() async throws {
+    @MainActor func testBothBackendsHonorCancellationBeforeCreatingOutput() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         for high in [false, true] {
             let job = try prepare(source: source, high: high)

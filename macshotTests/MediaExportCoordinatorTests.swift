@@ -1,7 +1,6 @@
 import XCTest
 
-@MainActor
-final class MediaExportCoordinatorTests: XCTestCase {
+nonisolated final class MediaExportCoordinatorTests: MainActorTestCase, @unchecked Sendable {
     private final class Gate {
         private var open = false
         private var waiter: CheckedContinuation<Void, Never>?
@@ -12,7 +11,7 @@ final class MediaExportCoordinatorTests: XCTestCase {
         func release() { open = true; waiter?.resume(); waiter = nil }
     }
 
-    func testImmediateCancellationCompletesOnceWithoutStartingTheOperation() async {
+    @MainActor func testImmediateCancellationCompletesOnceWithoutStartingTheOperation() async {
         let coordinator = MediaExportCoordinator()
         var invoked = false, completions = 0
         let job = coordinator.start(title: "test", status: "test", operation: { _, _ in
@@ -30,7 +29,7 @@ final class MediaExportCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.hasActiveJobs)
     }
 
-    func testOwnerReleaseDoesNotDiscardWorkAndIdleIncludesCompletionFollowup() async {
+    @MainActor func testOwnerReleaseDoesNotDiscardWorkAndIdleIncludesCompletionFollowup() async {
         let coordinator = MediaExportCoordinator()
         let first = Gate(), second = Gate(), third = Gate()
         let firstFinished = expectation(description: "First completion registered follow-up")
@@ -61,7 +60,7 @@ final class MediaExportCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.activeCount, 0)
     }
 
-    func testCancellationWaitsForTheWorkerBeforeCompletingOrReleasingItsOwner() async {
+    @MainActor func testCancellationWaitsForTheWorkerBeforeCompletingOrReleasingItsOwner() async {
         let coordinator = MediaExportCoordinator()
         let workerEntered = expectation(description: "Worker owns input")
         let workerRelease = DispatchSemaphore(value: 0)
@@ -88,7 +87,7 @@ final class MediaExportCoordinatorTests: XCTestCase {
         XCTAssertTrue(job.isFinished)
     }
 
-    func testPublicationWinnerCannotBeCancelledOrReportedAsFailure() async {
+    @MainActor func testPublicationWinnerCannotBeCancelledOrReportedAsFailure() async {
         let coordinator = MediaExportCoordinator()
         let publishing = expectation(description: "Atomic publication owns result")
         let gate = Gate()
@@ -110,7 +109,7 @@ final class MediaExportCoordinatorTests: XCTestCase {
         XCTAssertTrue(succeeded)
     }
 
-    func testConcurrentPublicationAndCancellationHaveExactlyOneWinner() {
+    @MainActor func testConcurrentPublicationAndCancellationHaveExactlyOneWinner() {
         final class Outcome: @unchecked Sendable {
             let lock = NSLock()
             nonisolated(unsafe) var published = false
@@ -131,7 +130,7 @@ final class MediaExportCoordinatorTests: XCTestCase {
         }
     }
 
-    func testQuitKeepsNormalRunLoopAndRetriesOnceAfterJobsAndTheirFollowupDrain() async {
+    @MainActor func testQuitKeepsNormalRunLoopAndRetriesOnceAfterJobsAndTheirFollowupDrain() async {
         let exports = MediaExportCoordinator(), termination = ApplicationTerminationCoordinator()
         let first = Gate(), second = Gate()
         let followedUp = expectation(description: "First save starts follow-up")

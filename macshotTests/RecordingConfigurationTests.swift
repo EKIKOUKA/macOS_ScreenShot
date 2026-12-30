@@ -1,8 +1,8 @@
 import CoreGraphics
 import XCTest
 
-final class RecordingConfigurationTests: XCTestCase {
-    private func make(rect: CGRect = CGRect(x: 20, y: 100, width: 321, height: 213),
+nonisolated final class RecordingConfigurationTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func make(rect: CGRect = CGRect(x: 20, y: 100, width: 321, height: 213),
                       display: CGRect = CGRect(x: 0, y: 0, width: 1920, height: 1080),
                       scale: CGFloat = 1, fps: Int = 30) throws -> RecordingConfiguration {
         try RecordingConfiguration(displayID: 42, rect: rect, displayBounds: display,
@@ -10,7 +10,7 @@ final class RecordingConfigurationTests: XCTestCase {
             microphoneDeviceID: "selected-device", excludedWindows: [123], filename: "Test recording")
     }
 
-    func testPixelDimensionsAreEvenAndCropKeepsTheSelectedRegion() throws {
+    @MainActor func testPixelDimensionsAreEvenAndCropKeepsTheSelectedRegion() throws {
         let config = try make()
         XCTAssertEqual(config.sourceRect, CGRect(x: 20, y: 767, width: 321, height: 213))
         XCTAssertEqual(config.pixelWidth, 320)
@@ -21,14 +21,14 @@ final class RecordingConfigurationTests: XCTestCase {
         XCTAssertEqual(retina.sourceRect, config.sourceRect)
     }
 
-    func testSecondaryDisplayGeometryIsDisplayLocal() throws {
+    @MainActor func testSecondaryDisplayGeometryIsDisplayLocal() throws {
         let config = try make(rect: CGRect(x: -1400, y: 800, width: 200, height: 100),
                               display: CGRect(x: -1440, y: 0, width: 1440, height: 900))
         XCTAssertEqual(config.displayID, 42)
         XCTAssertEqual(config.sourceRect, CGRect(x: 40, y: 0, width: 200, height: 100))
     }
 
-    func testInvalidRegionsAndNonFiniteValuesFailBeforeAnEncoderIsCreated() {
+    @MainActor func testInvalidRegionsAndNonFiniteValuesFailBeforeAnEncoderIsCreated() {
         for rect in [CGRect.zero, CGRect(x: -10, y: 0, width: 100, height: 100),
                      CGRect(x: 1900, y: 0, width: 100, height: 100),
                      CGRect(x: 0, y: 0, width: 1, height: 100),
@@ -41,12 +41,12 @@ final class RecordingConfigurationTests: XCTestCase {
         }
     }
 
-    func testFrameRateCannotOverflowCMTimeScaleOrRequestAnUnsupportedRate() {
+    @MainActor func testFrameRateCannotOverflowCMTimeScaleOrRequestAnUnsupportedRate() {
         for fps in [0, -1, 121, Int.max, Int.min] { XCTAssertThrowsError(try make(fps: fps)) }
         for fps in [1, 15, 24, 30, 60, 120] { XCTAssertNoThrow(try make(fps: fps)) }
     }
 
-    func testDeviceAndAudioChoicesTravelWithTheConfiguration() throws {
+    @MainActor func testDeviceAndAudioChoicesTravelWithTheConfiguration() throws {
         let config = try make()
         XCTAssertTrue(config.microphone)
         XCTAssertTrue(config.systemAudio)
@@ -56,9 +56,8 @@ final class RecordingConfigurationTests: XCTestCase {
     }
 }
 
-@MainActor
-final class RecordingStartupCancellationTests: XCTestCase {
-    func testImmediateStopAndRepeatedStartsDoNotInvokeCaptureOrCompleteTwice() async throws {
+nonisolated final class RecordingStartupCancellationTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testImmediateStopAndRepeatedStartsDoNotInvokeCaptureOrCompleteTwice() async throws {
         // The fake display is never queried: every stop happens synchronously
         // before setup's first turn, including microphone permission work.
         let config = try RecordingConfiguration(displayID: UInt32.max,

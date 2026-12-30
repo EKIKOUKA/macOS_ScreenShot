@@ -4,71 +4,71 @@ import XCTest
 /// Trimming and cutting rebuild the video's timeline. An off-by-one here shows
 /// up as a clip that plays the wrong moment, or an export that silently loses
 /// the end of the recording.
-final class VideoCutSegmentTests: XCTestCase {
+nonisolated final class VideoCutSegmentTests: MainActorTestCase, @unchecked Sendable {
 
-    private func cut(_ start: Double, _ end: Double) -> VideoCutSegment {
+    @MainActor private func cut(_ start: Double, _ end: Double) -> VideoCutSegment {
         VideoCutSegment(startTime: start, endTime: end)
     }
 
-    private func ranges(_ kept: [(Double, Double)]) -> [[Double]] {
+    @MainActor private func ranges(_ kept: [(Double, Double)]) -> [[Double]] {
         kept.map { [$0.0, $0.1] }
     }
 
     // MARK: - Kept ranges
 
-    func testNoCutsKeepsTheWholeTrimRange() {
+    @MainActor func testNoCutsKeepsTheWholeTrimRange() {
         let kept = VideoCuts.keptRanges(trimStart: 2, trimEnd: 10, cuts: [])
         XCTAssertEqual(ranges(kept), [[2, 10]])
     }
 
-    func testACutInTheMiddleSplitsTheTimeline() {
+    @MainActor func testACutInTheMiddleSplitsTheTimeline() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(4, 6)])
         XCTAssertEqual(ranges(kept), [[0, 4], [6, 10]])
     }
 
-    func testOverlappingCutsMergeInsteadOfDoubleCounting() {
+    @MainActor func testOverlappingCutsMergeInsteadOfDoubleCounting() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(2, 5), cut(4, 7)])
         XCTAssertEqual(ranges(kept), [[0, 2], [7, 10]])
     }
 
-    func testTouchingCutsAreTreatedAsOne() {
+    @MainActor func testTouchingCutsAreTreatedAsOne() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(2, 4), cut(4, 6)])
         XCTAssertEqual(ranges(kept), [[0, 2], [6, 10]])
     }
 
-    func testCutsAreClippedToTheTrimRange() {
+    @MainActor func testCutsAreClippedToTheTrimRange() {
         let kept = VideoCuts.keptRanges(trimStart: 3, trimEnd: 8, cuts: [cut(0, 4), cut(7, 20)])
         XCTAssertEqual(ranges(kept), [[4, 7]])
     }
 
-    func testCutsOutsideTheTrimRangeChangeNothing() {
+    @MainActor func testCutsOutsideTheTrimRangeChangeNothing() {
         let kept = VideoCuts.keptRanges(trimStart: 3, trimEnd: 8, cuts: [cut(0, 1), cut(9, 12)])
         XCTAssertEqual(ranges(kept), [[3, 8]])
     }
 
-    func testCuttingEverythingLeavesNothing() {
+    @MainActor func testCuttingEverythingLeavesNothing() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(0, 10)])
         XCTAssertTrue(kept.isEmpty, "an export with no footage should produce no ranges, not a negative one")
     }
 
-    func testUnorderedCutsAreSortedFirst() {
+    @MainActor func testUnorderedCutsAreSortedFirst() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(7, 8), cut(2, 3)])
         XCTAssertEqual(ranges(kept), [[0, 2], [3, 7], [8, 10]])
     }
 
-    func testZeroLengthCutsAreIgnored() {
+    @MainActor func testZeroLengthCutsAreIgnored() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(5, 5), cut(3, 3)])
         XCTAssertEqual(ranges(kept), [[0, 10]])
     }
 
-    func testInvertedTrimRangeProducesNothing() {
+    @MainActor func testInvertedTrimRangeProducesNothing() {
         XCTAssertTrue(VideoCuts.keptRanges(trimStart: 10, trimEnd: 2, cuts: []).isEmpty)
         XCTAssertTrue(VideoCuts.keptRanges(trimStart: 5, trimEnd: 5, cuts: []).isEmpty)
     }
 
     // MARK: - Time map
 
-    func testTheTimeMapPlaysKeptRangesBackToBack() {
+    @MainActor func testTheTimeMapPlaysKeptRangesBackToBack() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(4, 6)])
         let map = VideoCuts.timeMap(for: kept)
         XCTAssertEqual(map.count, 2)
@@ -81,7 +81,7 @@ final class VideoCutSegmentTests: XCTestCase {
         XCTAssertEqual(map[1].0 + map[1].2, 6, "playback must resume after the cut, not repeat it")
     }
 
-    func testTheTimeMapHasNoGapsOrOverlaps() {
+    @MainActor func testTheTimeMapHasNoGapsOrOverlaps() {
         let kept = VideoCuts.keptRanges(trimStart: 1, trimEnd: 20, cuts: [cut(3, 5), cut(9, 11), cut(15, 16)])
         let map = VideoCuts.timeMap(for: kept)
         for (index, entry) in map.enumerated() where index > 0 {
@@ -92,7 +92,7 @@ final class VideoCutSegmentTests: XCTestCase {
         XCTAssertEqual(map.last?.1 ?? 0, total, accuracy: 0.0001)
     }
 
-    func testEveryOutputSecondMapsBackIntoAKeptRange() {
+    @MainActor func testEveryOutputSecondMapsBackIntoAKeptRange() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 30, cuts: [cut(5, 10), cut(20, 22)])
         let map = VideoCuts.timeMap(for: kept)
 
@@ -110,7 +110,7 @@ final class VideoCutSegmentTests: XCTestCase {
         }
     }
 
-    func testTotalDurationIsTheSumOfWhatIsKept() {
+    @MainActor func testTotalDurationIsTheSumOfWhatIsKept() {
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 10, cuts: [cut(2, 3), cut(7, 9)])
         let total: Double = VideoCuts.totalDuration(for: kept)
         XCTAssertEqual(total, 7, accuracy: 0.0001)
@@ -118,7 +118,7 @@ final class VideoCutSegmentTests: XCTestCase {
         XCTAssertEqual(empty, 0)
     }
 
-    func testOverlapIgnoresTouchingEdges() {
+    @MainActor func testOverlapIgnoresTouchingEdges() {
         let segment = cut(5, 10)
         XCTAssertTrue(segment.overlaps(startTime: 4, endTime: 6))
         XCTAssertFalse(segment.overlaps(startTime: 10, endTime: 12), "a cut ending where another starts doesn't overlap")
@@ -129,9 +129,9 @@ final class VideoCutSegmentTests: XCTestCase {
 /// Zoom segments animate a scale and a pan. The clamping is what keeps the
 /// zoomed view inside the frame — without it the export shows black edges, or
 /// zooms somewhere other than where the user drew.
-final class VideoZoomSegmentTests: XCTestCase {
+nonisolated final class VideoZoomSegmentTests: MainActorTestCase, @unchecked Sendable {
 
-    private func segment(start: Double = 0, end: Double = 4, zoom: CGFloat = 2,
+    @MainActor private func segment(start: Double = 0, end: Double = 4, zoom: CGFloat = 2,
                          center: CGPoint = CGPoint(x: 0.5, y: 0.5),
                          fadeIn: Double = 1, fadeOut: Double = 1) -> VideoZoomSegment {
         VideoZoomSegment(startTime: start, endTime: end, zoomLevel: zoom,
@@ -140,18 +140,18 @@ final class VideoZoomSegmentTests: XCTestCase {
 
     // MARK: - Zoom curve
 
-    func testZoomIsNeutralOutsideTheSegment() {
+    @MainActor func testZoomIsNeutralOutsideTheSegment() {
         let zoom = segment()
         XCTAssertEqual(zoom.zoomLevel(at: -1), 1.0)
         XCTAssertEqual(zoom.zoomLevel(at: 99), 1.0)
     }
 
-    func testZoomReachesItsFullLevelOnThePlateau() {
+    @MainActor func testZoomReachesItsFullLevelOnThePlateau() {
         let zoom = segment(start: 0, end: 10, zoom: 3, fadeIn: 1, fadeOut: 1)
         XCTAssertEqual(zoom.zoomLevel(at: 5), 3, accuracy: 0.0001)
     }
 
-    func testZoomRampsSmoothlyInAndOut() {
+    @MainActor func testZoomRampsSmoothlyInAndOut() {
         let zoom = segment(start: 0, end: 10, zoom: 3, fadeIn: 2, fadeOut: 2)
         XCTAssertEqual(zoom.zoomLevel(at: 0), 1, accuracy: 0.01, "starts at neutral")
         XCTAssertEqual(zoom.zoomLevel(at: 10), 1, accuracy: 0.01, "ends at neutral")
@@ -164,7 +164,7 @@ final class VideoZoomSegmentTests: XCTestCase {
         }
     }
 
-    func testZoomStaysBetweenNeutralAndTheTarget() {
+    @MainActor func testZoomStaysBetweenNeutralAndTheTarget() {
         let zoom = segment(start: 1, end: 6, zoom: 4, fadeIn: 1.5, fadeOut: 2)
         for t in stride(from: 0.0, through: 7.0, by: 0.1) {
             let value = zoom.zoomLevel(at: t)
@@ -173,19 +173,19 @@ final class VideoZoomSegmentTests: XCTestCase {
         }
     }
 
-    func testAZeroLengthSegmentIsNeutral() {
+    @MainActor func testAZeroLengthSegmentIsNeutral() {
         XCTAssertEqual(segment(start: 3, end: 3).zoomLevel(at: 3), 1.0,
                        "a segment with no duration must not divide by zero")
     }
 
-    func testFadesCannotOverlapEachOther() {
+    @MainActor func testFadesCannotOverlapEachOther() {
         // Asking for 5s fades inside a 4s segment: each gets clamped to under half.
         let zoom = segment(start: 0, end: 4, fadeIn: 5, fadeOut: 5)
         XCTAssertLessThanOrEqual(zoom.effectiveFadeIn + zoom.effectiveFadeOut, zoom.duration)
         XCTAssertGreaterThan(zoom.effectiveFadeIn, 0)
     }
 
-    func testNegativeFadesAreTreatedAsNone() {
+    @MainActor func testNegativeFadesAreTreatedAsNone() {
         let zoom = segment(fadeIn: -3, fadeOut: -1)
         XCTAssertEqual(zoom.effectiveFadeIn, 0)
         XCTAssertEqual(zoom.effectiveFadeOut, 0)
@@ -193,25 +193,25 @@ final class VideoZoomSegmentTests: XCTestCase {
 
     // MARK: - Center clamping
 
-    func testTheCenterIsPulledInSoTheWindowStaysInsideTheFrame() {
+    @MainActor func testTheCenterIsPulledInSoTheWindowStaysInsideTheFrame() {
         let clamped = VideoZoomSegment.clampedCenter(CGPoint(x: 0, y: 1), zoom: 2)
         XCTAssertEqual(clamped.x, 0.25, accuracy: 0.001, "at 2x the window is half the frame, so 0.25 is the closest to the edge")
         XCTAssertEqual(clamped.y, 0.75, accuracy: 0.001)
     }
 
-    func testACenteredPointIsLeftAlone() {
+    @MainActor func testACenteredPointIsLeftAlone() {
         let clamped = VideoZoomSegment.clampedCenter(CGPoint(x: 0.5, y: 0.5), zoom: 4)
         XCTAssertEqual(clamped.x, 0.5, accuracy: 0.0001)
         XCTAssertEqual(clamped.y, 0.5, accuracy: 0.0001)
     }
 
-    func testHigherZoomAllowsTheCenterCloserToTheEdge() {
+    @MainActor func testHigherZoomAllowsTheCenterCloserToTheEdge() {
         let low = VideoZoomSegment.clampedCenter(CGPoint(x: 0, y: 0), zoom: 2)
         let high = VideoZoomSegment.clampedCenter(CGPoint(x: 0, y: 0), zoom: 8)
         XCTAssertLessThan(high.x, low.x, "a tighter window can sit nearer the frame edge")
     }
 
-    func testNoZoomPinsTheCenter() {
+    @MainActor func testNoZoomPinsTheCenter() {
         let clamped = VideoZoomSegment.clampedCenter(CGPoint(x: 0.1, y: 0.9), zoom: 1)
         XCTAssertEqual(clamped.x, 0.5, accuracy: 0.001, "with no zoom the whole frame is visible")
         XCTAssertEqual(clamped.y, 0.5, accuracy: 0.001)
@@ -219,11 +219,11 @@ final class VideoZoomSegmentTests: XCTestCase {
 
     // MARK: - Translation
 
-    func testNoTranslationWithoutZoom() {
+    @MainActor func testNoTranslationWithoutZoom() {
         XCTAssertEqual(segment(zoom: 1).translation(zoom: 1, videoSize: CGSize(width: 1920, height: 1080)), .zero)
     }
 
-    func testTranslationNeverExposesAreaOutsideTheVideo() {
+    @MainActor func testTranslationNeverExposesAreaOutsideTheVideo() {
         let size = CGSize(width: 1920, height: 1080)
         for centerX in stride(from: 0.0, through: 1.0, by: 0.1) {
             for zoom in [1.5, 2.0, 4.0] as [CGFloat] {
@@ -236,14 +236,14 @@ final class VideoZoomSegmentTests: XCTestCase {
         }
     }
 
-    func testACenteredZoomDoesNotPan() {
+    @MainActor func testACenteredZoomDoesNotPan() {
         let zoomSegment = segment(zoom: 3, center: CGPoint(x: 0.5, y: 0.5))
         let translation = zoomSegment.translation(zoom: 3, videoSize: CGSize(width: 1000, height: 800))
         XCTAssertEqual(translation.x, 0, accuracy: 0.0001)
         XCTAssertEqual(translation.y, 0, accuracy: 0.0001)
     }
 
-    func testAZeroSizedVideoDoesNotProduceNonsense() {
+    @MainActor func testAZeroSizedVideoDoesNotProduceNonsense() {
         let translation = segment(zoom: 2).translation(zoom: 2, videoSize: .zero)
         XCTAssertTrue(translation.x.isFinite && translation.y.isFinite)
         XCTAssertEqual(translation, .zero)
@@ -251,7 +251,7 @@ final class VideoZoomSegmentTests: XCTestCase {
 
     // MARK: - Overlap
 
-    func testZoomSegmentsOverlapOnlyWhenTheyShareTime() {
+    @MainActor func testZoomSegmentsOverlapOnlyWhenTheyShareTime() {
         let first = segment(start: 0, end: 5)
         XCTAssertTrue(first.overlaps(segment(start: 4, end: 6)))
         XCTAssertFalse(first.overlaps(segment(start: 5, end: 8)), "touching endpoints aren't an overlap")

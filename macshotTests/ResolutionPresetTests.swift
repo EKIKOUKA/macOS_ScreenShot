@@ -3,7 +3,7 @@ import XCTest
 
 /// The preset list drives the selection-size popover. A mislabelled ratio locks
 /// the selection to proportions that don't match what the menu says.
-final class ResolutionPresetTests: XCTestCase {
+nonisolated final class ResolutionPresetTests: MainActorTestCase, @unchecked Sendable {
 
     @MainActor
     func testPreSelectionPresetsRespectKeepRatioAcrossCaptures() {
@@ -35,7 +35,7 @@ final class ResolutionPresetTests: XCTestCase {
         }
     }
 
-    func testEveryRatioLabelMatchesItsValue() throws {
+    @MainActor func testEveryRatioLabelMatchesItsValue() throws {
         for preset in ResolutionPresetCatalog.ratios {
             guard case .ratio(let label, let value) = preset else { continue }
             let parts = label.split(separator: ":").map {
@@ -48,7 +48,7 @@ final class ResolutionPresetTests: XCTestCase {
         }
     }
 
-    func testEveryResolutionLabelMatchesItsPixels() throws {
+    @MainActor func testEveryResolutionLabelMatchesItsPixels() throws {
         for preset in ResolutionPresetCatalog.resolutions {
             guard case .resolution(let label, let w, let h) = preset else { continue }
             let digits = label.split(whereSeparator: { !$0.isNumber }).map(String.init)
@@ -58,20 +58,20 @@ final class ResolutionPresetTests: XCTestCase {
         }
     }
 
-    func testFreeformComesFirstAndLocksNothing() {
+    @MainActor func testFreeformComesFirstAndLocksNothing() {
         guard case .freeform = ResolutionPresetCatalog.ratios.first else {
             return XCTFail("Freeform should head the ratio list")
         }
         XCTAssertNil(ResolutionPresetCatalog.ratios.first?.aspectValue)
     }
 
-    func testRatiosAreDistinct() {
+    @MainActor func testRatiosAreDistinct() {
         let values = ResolutionPresetCatalog.ratios.compactMap(\.aspectValue)
         XCTAssertEqual(Set(values.map { Double($0) }).count, values.count,
                        "two presets lock the same proportions")
     }
 
-    func testResolutionsArePositiveAndDistinct() {
+    @MainActor func testResolutionsArePositiveAndDistinct() {
         var seen = Set<String>()
         for preset in ResolutionPresetCatalog.resolutions {
             guard case .resolution(let label, let w, let h) = preset else { continue }
@@ -81,13 +81,13 @@ final class ResolutionPresetTests: XCTestCase {
         }
     }
 
-    func testEveryPresetHasALabel() {
+    @MainActor func testEveryPresetHasALabel() {
         for preset in ResolutionPresetCatalog.ratios + ResolutionPresetCatalog.resolutions {
             XCTAssertFalse(preset.label.isEmpty)
         }
     }
 
-    func testPortraitAndLandscapePairsAreBothOffered() {
+    @MainActor func testPortraitAndLandscapePairsAreBothOffered() {
         // 16:9 and 9:16 (and 4:3 / 3:4) should both be there, or rotating a
         // selection means leaving the menu.
         let values = ResolutionPresetCatalog.ratios.compactMap(\.aspectValue).map { Double($0) }

@@ -2,9 +2,8 @@ import AppKit
 import AVFoundation
 import XCTest
 
-@MainActor
-final class VideoCompositionDurationTests: XCTestCase {
-    func testFractionalSecondRecordingRendersEffectsAndExportsThroughItsLastFrame() async throws {
+nonisolated final class VideoCompositionDurationTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testFractionalSecondRecordingRendersEffectsAndExportsThroughItsLastFrame() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -59,11 +58,11 @@ final class VideoCompositionDurationTests: XCTestCase {
         }
     }
 
-    private func isValid(_ composition: AVVideoComposition, for asset: AVAsset) -> Bool {
+    @MainActor private func isValid(_ composition: AVVideoComposition, for asset: AVAsset) -> Bool {
         composition.isValid(for: asset, timeRange: CMTimeRange(start: .zero, duration: asset.duration), validationDelegate: nil)
     }
 
-    private func checkFrame(_ image: CGImage, censored: Bool) throws {
+    @MainActor private func checkFrame(_ image: CGImage, censored: Bool) throws {
         XCTAssertEqual(image.width, 32)
         XCTAssertEqual(image.height, 32)
         let bitmap = NSBitmapImageRep(cgImage: image)

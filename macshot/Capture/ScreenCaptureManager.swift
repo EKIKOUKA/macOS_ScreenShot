@@ -90,42 +90,7 @@ class ScreenCaptureManager {
             return nil
         }
 
-        let captures = await withTaskGroup(
-            of: (Int, CGImage)?.self, returning: [ScreenCapture].self
-        ) { group in
-            for (index, pair) in pairs.enumerated() {
-                let (display, screen) = pair
-                let scale = Int(screen.backingScaleFactor)
-                group.addTask {
-                    // Capture the whole display, excluding nothing: transient UI
-                    // must be preserved. The cursor is controlled by showsCursor,
-                    // not by the window list.
-                    let filter = SCContentFilter(display: display, excludingWindows: [])
-                    let config = SCStreamConfiguration()
-                    config.width = display.width * scale
-                    config.height = display.height * scale
-                    config.showsCursor = showsCursor
-                    config.captureResolution = .best
-                    timing?("SCK immediate capture begin display=\(index)")
-                    guard
-                        let image = try? await SCScreenshotManager.captureImage(
-                            contentFilter: filter, configuration: config)
-                    else {
-                        timing?("SCK immediate capture failed display=\(index)")
-                        return nil
-                    }
-                    timing?("SCK immediate capture end display=\(index) pixels=\(image.width)x\(image.height)")
-                    return (index, image)
-                }
-            }
-            var results: [ScreenCapture] = []
-            for await capture in group {
-                if let (index, image) = capture {
-                    results.append(ScreenCapture(screen: pairs[index].1, image: image))
-                }
-            }
-            return results
-        }
+        let captures = await captureDisplays(pairs, excluding: [], showsCursor: showsCursor, timing: timing)
 
         // If SCK couldn't produce an image for every display, fall back rather
         // than show a partial capture.
@@ -190,11 +155,10 @@ class ScreenCaptureManager {
             config.displayIntent = .local
             config.dynamicRange = .sdr
             timing?("SCK rect capture begin screen=\(index) rect=\(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.width))x\(Int(rect.height))")
-            let result = await captureScreenshotOutput(rect: rect, configuration: config)
+            let result = await captureScreenshotImage(rect: rect, configuration: config)
             guard
                 result.error == nil,
-                let output = result.output,
-                let image = output.sdrImage ?? output.hdrImage
+                let image = result.image
             else {
                 let reason = result.error?.localizedDescription ?? "no image returned"
                 timing?("SCK rect capture failed screen=\(index) error=\(reason)")
@@ -257,15 +221,15 @@ class ScreenCaptureManager {
     }
 
     @available(macOS 26.0, *)
-    private static func captureScreenshotOutput(
+    private static func captureScreenshotImage(
         rect: CGRect,
         configuration: SCScreenshotConfiguration
-    ) async -> (output: SCScreenshotOutput?, error: Error?) {
+    ) async -> (image: CGImage?, error: Error?) {
         await withCheckedContinuation { continuation in
             SCScreenshotManager.captureScreenshot(rect: rect, configuration: configuration) {
                 output,
                 error in
-                continuation.resume(returning: (output, error))
+                continuation.resume(returning: (output?.sdrImage ?? output?.hdrImage, error))
             }
         }
     }
@@ -346,46 +310,9 @@ class ScreenCaptureManager {
                 }
                 timing?("build display-screen pairs end pairs=\(pairs.count)")
 
-                // Capture all displays concurrently
-                timing?("SCScreenshot capture group begin pairs=\(pairs.count)")
-                let captures = await withTaskGroup(
-                    of: (Int, CGImage)?.self, returning: [ScreenCapture].self
-                ) { group in
-                    for (index, pair) in pairs.enumerated() {
-                        let (display, screen) = pair
-                        let scale = Int(screen.backingScaleFactor)
-                        group.addTask {
-                            // SCScreenshotManager: single-shot API, no stream overhead
-                            timing?("SCScreenshotManager capture begin display=\(index)")
-                            let filter = SCContentFilter(
-                                display: display, excludingWindows: excludedSCWindows)
-                            let config = SCStreamConfiguration()
-                            config.width = display.width * scale
-                            config.height = display.height * scale
-                            config.showsCursor = UserDefaults.standard.bool(
-                                forKey: "captureCursor")
-                            config.captureResolution = .best
-
-                            guard
-                                let image = try? await SCScreenshotManager.captureImage(
-                                    contentFilter: filter, configuration: config
-                                )
-                            else {
-                                timing?("SCScreenshotManager capture failed display=\(index)")
-                                return nil
-                            }
-                            timing?("SCScreenshotManager capture end display=\(index) pixels=\(image.width)x\(image.height)")
-                            return (index, image)
-                        }
-                    }
-                    var results: [ScreenCapture] = []
-                    for await capture in group {
-                        if let (index, image) = capture {
-                            results.append(ScreenCapture(screen: pairs[index].1, image: image))
-                        }
-                    }
-                    return results
-                }
+                let captures = await captureDisplays(
+                    pairs, excluding: excludedSCWindows,
+                    showsCursor: UserDefaults.standard.bool(forKey: "captureCursor"), timing: timing)
                 timing?("SCScreenshot capture group end captures=\(captures.count)")
 
                 await MainActor.run { completion(captures) }
@@ -397,6 +324,47 @@ class ScreenCaptureManager {
                 await MainActor.run { completion([]) }
             }
         }
+    }
+
+    /// Submit all capture requests on the main actor. Only each request index
+    /// and its immutable image cross from ScreenCaptureKit's callback.
+    private static func captureDisplays(
+        _ pairs: [(SCDisplay, NSScreen)],
+        excluding windows: [SCWindow],
+        showsCursor: Bool,
+        timing: (@Sendable (String) -> Void)?
+    ) async -> [ScreenCapture] {
+        let (frames, continuation) = AsyncStream<(index: Int, image: CGImage?)>.makeStream()
+        defer { continuation.finish() }
+
+        for (index, pair) in pairs.enumerated() {
+            let (display, screen) = pair
+            let scale = Int(screen.backingScaleFactor)
+            let filter = SCContentFilter(display: display, excludingWindows: windows)
+            let config = SCStreamConfiguration()
+            config.width = display.width * scale
+            config.height = display.height * scale
+            config.showsCursor = showsCursor
+            config.captureResolution = .best
+
+            timing?("SCScreenshotManager capture begin display=\(index)")
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, _ in
+                continuation.yield((index, image))
+            }
+        }
+
+        var captures: [ScreenCapture] = []
+        var iterator = frames.makeAsyncIterator()
+        for _ in pairs {
+            guard let frame = await iterator.next() else { break }
+            guard let image = frame.image else {
+                timing?("SCScreenshotManager capture failed display=\(frame.index)")
+                continue
+            }
+            timing?("SCScreenshotManager capture end display=\(frame.index) pixels=\(image.width)x\(image.height)")
+            captures.append(ScreenCapture(screen: pairs[frame.index].1, image: image))
+        }
+        return captures
     }
 
     // MARK: - Single window capture (with transparency)

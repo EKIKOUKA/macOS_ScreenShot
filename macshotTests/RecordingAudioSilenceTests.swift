@@ -1,8 +1,8 @@
 import AVFoundation
 import XCTest
 
-final class RecordingAudioSilenceTests: XCTestCase {
-    func testOnlyAStarvedSystemTrackBlockingAnotherInputIsAdvanced() {
+nonisolated final class RecordingAudioSilenceTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testOnlyAStarvedSystemTrackBlockingAnotherInputIsAdvanced() {
         let start = CMTime(value: 100, timescale: 1)
         let progress = CMTime(value: 102, timescale: 1)
         XCTAssertNil(RecordingAudioSilence.target(boundary: start, progress: progress,
@@ -14,7 +14,7 @@ final class RecordingAudioSilenceTests: XCTestCase {
         XCTAssertEqual(RecordingAudioSilence.target(boundary: start, progress: progress,
             hasQueuedAudio: false, siblingStalled: true), CMTime(value: 1019, timescale: 10))
     }
-    func testAnEightHourGapAllocatesOnlyOneSmallOwnedPCMBuffer() throws {
+    @MainActor func testAnEightHourGapAllocatesOnlyOneSmallOwnedPCMBuffer() throws {
         let format = try XCTUnwrap(RecordingAudioSilence.systemFormat())
         let sample = try XCTUnwrap(RecordingAudioSilence.buffer(from: CMTime(value: 100, timescale: 1),
             to: CMTime(value: 28_900, timescale: 1), format: format))
@@ -26,7 +26,7 @@ final class RecordingAudioSilenceTests: XCTestCase {
         XCTAssertTrue(planes.allSatisfy { $0.count == 4_800 && $0.allSatisfy { $0 == 0 } })
     }
 
-    func testSilenceNeverRunsPastTheIncomingRealSample() throws {
+    @MainActor func testSilenceNeverRunsPastTheIncomingRealSample() throws {
         let format = try XCTUnwrap(RecordingAudioSilence.systemFormat())
         let start = CMTime(value: 4_800_000, timescale: 48_000)
         let end = CMTimeAdd(start, CMTime(value: 137, timescale: 48_000))

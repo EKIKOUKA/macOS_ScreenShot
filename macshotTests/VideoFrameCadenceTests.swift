@@ -1,8 +1,8 @@
 import AVFoundation
 import XCTest
 
-final class VideoFrameCadenceTests: XCTestCase {
-    func testIsolatedShortSamplesDoNotMultiplyExportFrameRate() {
+nonisolated final class VideoFrameCadenceTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testIsolatedShortSamplesDoNotMultiplyExportFrameRate() {
         let motion = [CMTime](repeating: CMTime(value: 1, timescale: 30), count: 300)
         let idle = [CMTime](repeating: CMTime(value: 105, timescale: 100), count: 300)
         for tail in [CMTime(value: 807, timescale: 60_000), CMTime(value: 1, timescale: 60_000)] {
@@ -12,7 +12,7 @@ final class VideoFrameCadenceTests: XCTestCase {
         }
     }
 
-    func testRecurringFasterMotionSurvivesSlowerSectionsAndRationalCadenceIsExact() {
+    @MainActor func testRecurringFasterMotionSurvivesSlowerSectionsAndRationalCadenceIsExact() {
         let slow = [CMTime](repeating: CMTime(value: 1, timescale: 24), count: 300)
         let fast = [CMTime](repeating: CMTime(value: 1001, timescale: 60_000), count: 80)
         let result = VideoFrameCadence.representativeDuration(intervals: slow + fast + [.invalid, .zero],
@@ -24,7 +24,7 @@ final class VideoFrameCadenceTests: XCTestCase {
         XCTAssertEqual(short, CMTime(value: 1, timescale: 30))
     }
 
-    func testDeclaredCadencePreservesRationalsAndRejectsUnusableValues() throws {
+    @MainActor func testDeclaredCadencePreservesRationalsAndRejectsUnusableValues() throws {
         let expected = CMTime(value: 1001, timescale: 30_000)
         XCTAssertEqual(VideoFrameCadence.declaredDuration(in: VideoFrameCadence.metadata(for: expected)), expected)
         XCTAssertTrue(VideoFrameCadence.metadata(for: .invalid).isEmpty)
@@ -39,7 +39,7 @@ final class VideoFrameCadenceTests: XCTestCase {
         XCTAssertNil(VideoFrameCadence.declaredDuration(in: [unrelated]))
     }
 
-    func testUnmarkedVFRMovieUsesRecurringTimingAndRenderedExportKeepsThatCadence() async throws {
+    @MainActor func testUnmarkedVFRMovieUsesRecurringTimingAndRenderedExportKeepsThatCadence() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -105,7 +105,7 @@ final class VideoFrameCadenceTests: XCTestCase {
         XCTAssertEqual(count, 270)
     }
 
-    func testNTSCFrameIntervalsDoNotDriftOnAnEightHourTimeline() {
+    @MainActor func testNTSCFrameIntervalsDoNotDriftOnAnEightHourTimeline() {
         for numerator: Int32 in [24_000, 30_000, 60_000, 120_000] {
             let expected = CMTime(value: 1001, timescale: numerator)
             for minimum in [CMTime.invalid, expected] {
@@ -118,7 +118,7 @@ final class VideoFrameCadenceTests: XCTestCase {
         }
     }
 
-    func testSampleCadenceTakesPrecedenceAndInvalidMetadataHasAFiniteFallback() {
+    @MainActor func testSampleCadenceTakesPrecedenceAndInvalidMetadataHasAFiniteFallback() {
         XCTAssertEqual(VideoFrameCadence.duration(minimum: CMTime(value: 1, timescale: 60), nominalRate: 29.97),
                        CMTime(value: 1, timescale: 60))
         for nominal: Float in [.nan, .infinity, -1, 0, 1001] {
@@ -127,7 +127,7 @@ final class VideoFrameCadenceTests: XCTestCase {
         }
     }
 
-    func testContainerClockPreservesNTSCPeriodsWithoutOverflowingLongStaticSamples() {
+    @MainActor func testContainerClockPreservesNTSCPeriodsWithoutOverflowingLongStaticSamples() {
         for numerator: Int32 in [24_000, 30_000, 60_000] {
             for hours in [1, 4, 8] {
                 let frame = CMTime(value: 1001, timescale: numerator)

@@ -1,11 +1,10 @@
 import AppKit
 import XCTest
 
-@MainActor
-final class HistoryTransactionTests: XCTestCase {
-    private var directory: URL!
-    private let queue = DispatchQueue(label: "macshot.tests.history-transactions")
-    private let failure = FailureSwitch()
+nonisolated final class HistoryTransactionTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor private let queue = DispatchQueue(label: "macshot.tests.history-transactions")
+    @MainActor private let failure = FailureSwitch()
 
     private final class FailureSwitch: @unchecked Sendable {
         private let lock = NSLock()
@@ -17,24 +16,24 @@ final class HistoryTransactionTests: XCTestCase {
         }
     }
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         failure.set(false)
     }
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         queue.sync {}
         try FileManager.default.removeItem(at: directory)
     }
-    private func history() -> ScreenshotHistory {
+    @MainActor private func history() -> ScreenshotHistory {
         let failure = self.failure
         return ScreenshotHistory(directory: directory, writeQueue: queue, beforeIndexPublication: { try failure.check() })
     }
-    private func annotation() -> Annotation {
+    @MainActor private func annotation() -> Annotation {
         Annotation(tool: .rectangle, startPoint: .zero, endPoint: NSPoint(x: 10, y: 10), color: .red, strokeWidth: 3)
     }
 
-    func testQueuedWritesOwnBothImagesAndAnnotationValues() async throws {
+    @MainActor func testQueuedWritesOwnBothImagesAndAnnotationValues() async throws {
         let history = history()
         let image = ImageProbe.quadrantImage(width: 80, height: 60)
         let raw = ImageProbe.solidImage(width: 40, height: 30)
@@ -64,7 +63,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(probes.map { ImageProbe.describePixel(bitmap: savedPixels, x: $0.x, y: $0.y) }, originalColors)
     }
 
-    func testRetinaCaptureKeepsLogicalSizeAndSharpBoundedCaches() async throws {
+    @MainActor func testRetinaCaptureKeepsLogicalSizeAndSharpBoundedCaches() async throws {
         let history = history()
         let image = ImageProbe.quadrantImage(width: 960, height: 640)
         image.size = CGSize(width: 480, height: 320)
@@ -85,7 +84,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(preview.height, 320)
     }
 
-    func testMissingLegacyPreviewDecodesABoundedOriginal() async throws {
+    @MainActor func testMissingLegacyPreviewDecodesABoundedOriginal() async throws {
         let id = UUID().uuidString
         let original = directory.appendingPathComponent(id + ".png")
         try HistoryImageSnapshot.Image(ImageProbe.quadrantImage(width: 2400, height: 1600)).writePNG(to: original)
@@ -100,7 +99,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertNil(HistoryImageSnapshot.preview(at: urls, maximumPixels: 0))
     }
 
-    func testUpdateFollowedByClearCannotRecreateFilesOrRows() async throws {
+    @MainActor func testUpdateFollowedByClearCannotRecreateFilesOrRows() async throws {
         let history = history()
         queue.suspend()
         let id = history.add(image: ImageProbe.solidImage(width: 40, height: 30))
@@ -116,7 +115,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["index.json"])
     }
 
-    func testFailedUpdatePreservesEveryPreviouslyCommittedArtifact() async throws {
+    @MainActor func testFailedUpdatePreservesEveryPreviouslyCommittedArtifact() async throws {
         let history = history()
         let image = ImageProbe.quadrantImage(width: 40, height: 30)
         history.add(image: image, rawImage: image, annotations: [annotation()])
@@ -139,7 +138,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(ScreenshotHistory(directory: directory).entries.first?.revision, entry.revision)
     }
 
-    func testFailedIndexDeletionRestoresTheRowAndKeepsItsImage() async throws {
+    @MainActor func testFailedIndexDeletionRestoresTheRowAndKeepsItsImage() async throws {
         let history = history()
         history.add(image: ImageProbe.solidImage())
         await history.waitUntilIdle()
@@ -153,7 +152,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(ScreenshotHistory(directory: directory).entries.first?.id, entry.id)
     }
 
-    func testUnencodableEditCannotReplaceAValidCapture() async throws {
+    @MainActor func testUnencodableEditCannotReplaceAValidCapture() async throws {
         let history = history()
         history.add(image: ImageProbe.solidImage())
         await history.waitUntilIdle()
@@ -166,7 +165,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertNotNil(history.loadImage(for: entry))
     }
 
-    func testDisabledHistoryDoesNotReturnAnOlderCapturesIdentifier() async throws {
+    @MainActor func testDisabledHistoryDoesNotReturnAnOlderCapturesIdentifier() async throws {
         let history = history()
         history.add(image: ImageProbe.solidImage())
         await history.waitUntilIdle()
@@ -175,7 +174,7 @@ final class HistoryTransactionTests: XCTestCase {
         }
     }
 
-    func testSerializedUpdatesPublishOnlyCompleteMatchingRevisions() async throws {
+    @MainActor func testSerializedUpdatesPublishOnlyCompleteMatchingRevisions() async throws {
         let history = history()
         let id = try XCTUnwrap(history.add(image: ImageProbe.solidImage(width: 20, height: 20)))
         await history.waitUntilIdle()
@@ -198,7 +197,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(revisions, [entry.revision!])
     }
 
-    func testLegacyFlatCaptureRemainsReadableAndMigratesOnlyAfterSuccessfulEdit() async throws {
+    @MainActor func testLegacyFlatCaptureRemainsReadableAndMigratesOnlyAfterSuccessfulEdit() async throws {
         let id = UUID().uuidString
         let original = directory.appendingPathComponent(id + ".png")
         try HistoryImageSnapshot.Image(ImageProbe.quadrantImage(width: 30, height: 20)).writePNG(to: original)
@@ -217,7 +216,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(ScreenshotHistory(directory: directory).entries.first?.revision, after.revision)
     }
 
-    func testFailedNewCaptureReportsFailureWithoutPublishingAPhantomRow() async throws {
+    @MainActor func testFailedNewCaptureReportsFailureWithoutPublishingAPhantomRow() async throws {
         let reported = expectation(description: "History save failure is visible")
         ImageSaveService.onFailure = { message in
             XCTAssertTrue(message.contains("history"))
@@ -235,7 +234,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("index.json").path))
     }
 
-    func testPendingPixelBudgetRejectsAnotherCaptureAndRecoversAfterDrain() async throws {
+    @MainActor func testPendingPixelBudgetRejectsAnotherCaptureAndRecoversAfterDrain() async throws {
         let history = ScreenshotHistory(directory: directory, writeQueue: queue, maximumPendingBytes: 8_192)
         let image = ImageProbe.solidImage(width: 32, height: 32)
         var errors: [String] = []
@@ -264,7 +263,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(history.entries.count, 3)
     }
 
-    func testSaveCountLimitAndFailedPublicationReleaseTheirReservations() async throws {
+    @MainActor func testSaveCountLimitAndFailedPublicationReleaseTheirReservations() async throws {
         let failure = self.failure
         let history = ScreenshotHistory(directory: directory, writeQueue: queue,
             maximumPendingBytes: 1_048_576, maximumPendingSaves: 1,
@@ -290,7 +289,7 @@ final class HistoryTransactionTests: XCTestCase {
         XCTAssertEqual(saved, true)
     }
 
-    func testOneOversizedCaptureCanSaveAloneAndAllSnapshotDataIsCounted() async throws {
+    @MainActor func testOneOversizedCaptureCanSaveAloneAndAllSnapshotDataIsCounted() async throws {
         let image = ImageProbe.solidImage(width: 32, height: 32)
         let raw = ImageProbe.solidImage(width: 16, height: 16)
         let annotations = [annotation()]

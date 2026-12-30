@@ -4,12 +4,11 @@ import XCTest
 
 /// The stamp tool's emoji picker offers every emoji the Mac can draw, not
 /// only the curated set (#473: 🥹 couldn't be found).
-@MainActor
-final class EmojiPickerTests: XCTestCase {
+nonisolated final class EmojiPickerTests: MainActorTestCase, @unchecked Sendable {
 
-    private let font = CTFontCreateWithName("AppleColorEmoji" as CFString, 20, nil)
+    @MainActor private let font = CTFontCreateWithName("AppleColorEmoji" as CFString, 20, nil)
 
-    func testCatalogHoldsEmojiBeyondTheCuratedSet() {
+    @MainActor func testCatalogHoldsEmojiBeyondTheCuratedSet() {
         let all = Set(EmojiCatalog.all.map(\.emoji))
         XCTAssertGreaterThan(all.count, 1000)
         XCTAssertTrue(all.contains("🥹"), "the emoji from #473")
@@ -21,7 +20,7 @@ final class EmojiPickerTests: XCTestCase {
         XCTAssertEqual(curated.filter { !all.contains($0) && !all.contains($0 + "\u{FE0F}") }, [])
     }
 
-    func testCatalogHasNoFragmentsOrDuplicates() {
+    @MainActor func testCatalogHasNoFragmentsOrDuplicates() {
         let entries = EmojiCatalog.all
         XCTAssertEqual(Set(entries.map(\.emoji)).count, entries.count, "duplicates")
         for entry in entries {
@@ -33,7 +32,7 @@ final class EmojiPickerTests: XCTestCase {
         }
     }
 
-    func testSearchMatchesEveryWordOfTheName() {
+    @MainActor func testSearchMatchesEveryWordOfTheName() {
         XCTAssertTrue(EmojiCatalog.search("tears").map(\.emoji).contains("🥹"))
         XCTAssertTrue(EmojiCatalog.search("holding back tears").map(\.emoji).contains("🥹"))
         XCTAssertTrue(EmojiCatalog.search("FLAG italy").map(\.emoji).contains("🇮🇹"))
@@ -44,7 +43,7 @@ final class EmojiPickerTests: XCTestCase {
 
     /// Glyph coverage, not the Unicode version, decides: a scalar the font
     /// lacks is left out.
-    func testCanDrawReflectsTheFont() {
+    @MainActor func testCanDrawReflectsTheFont() {
         XCTAssertTrue(EmojiCatalog.canDraw("😀", font: font))
         XCTAssertFalse(EmojiCatalog.canDraw("\u{E000}", font: font), "private use")
         XCTAssertFalse(EmojiCatalog.canDraw("", font: font))
@@ -52,7 +51,7 @@ final class EmojiPickerTests: XCTestCase {
 
     // MARK: - Picker
 
-    func testPickerStartsOnTheCuratedTabAndSearchesTheFullCatalog() {
+    @MainActor func testPickerStartsOnTheCuratedTabAndSearchesTheFullCatalog() {
         let picker = EmojiPickerView()
         XCTAssertEqual(picker.shownEmoji, StampEmojis.categories[0].1)
         let startSize = picker.preferredSize
@@ -66,7 +65,7 @@ final class EmojiPickerTests: XCTestCase {
         XCTAssertEqual(picker.preferredSize, startSize)
     }
 
-    func testChoosingAnEmojiFromTheGridReportsIt() throws {
+    @MainActor func testChoosingAnEmojiFromTheGridReportsIt() throws {
         let picker = EmojiPickerView()
         var chosen: String?
         picker.onSelectEmoji = { chosen = $0 }
@@ -80,7 +79,7 @@ final class EmojiPickerTests: XCTestCase {
     }
 
     /// The grid draws only the rows in view; a cell index maps back to itself.
-    func testGridCellsRoundTrip() {
+    @MainActor func testGridCellsRoundTrip() {
         let grid = EmojiGridView()
         grid.emojis = Array(EmojiCatalog.all.prefix(100).map(\.emoji))
         for index in [0, 7, 8, 63, 99] {

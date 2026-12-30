@@ -233,6 +233,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var scrollCapturePreviewPanel: ScrollCapturePreviewPanel?
     private var statusBarMenu: NSMenu?
     private var captureSessionID: UInt = 0
+    private var recordingCountdownAction: (() -> Void)?
+    private var recordingCountdownRemaining = 0
     private var captureTimingTrace: CaptureTimingTrace?
     /// Launch Services can deliver file/URL open requests before
     /// `applicationDidFinishLaunching`. Defer them until launch setup and the
@@ -1856,8 +1858,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !stashedBackgroundWindows.isEmpty else { return }
         stashedWindowCloseObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
+                guard let window = note.object as? NSWindow else { return }
                 MainActor.assumeIsolated {
-                    guard let self = self, let window = note.object as? NSWindow else { return }
+                    guard let self else { return }
                     self.backgroundWindowRestoration.remove(window)
                     if self.stashedBackgroundWindows.isEmpty { self.clearBackgroundRestoreObservers() }
                 }
@@ -1874,9 +1877,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard let token = backgroundWindowRestoration.schedule() else { return }
         backgroundWindowRestoreObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
                 MainActor.assumeIsolated {
-                    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                          app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
                     self?.restoreBackgroundWindows(ifCurrent: token)
                 }
             }
@@ -2976,27 +2979,40 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             return event
         }
 
-        var remaining = seconds
+        recordingCountdownRemaining = seconds
+        recordingCountdownAction = { [weak self] in
+            self?.beginRecording(rect: rect, screen: screen,
+                                 fpsOverride: fpsOverride,
+                                 onStopOverride: onStopOverride)
+        }
         delayTimer?.invalidate()
-        delayTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
-            remaining -= 1
-            if remaining <= 0 {
-                timer.invalidate()
-                self?.delayTimer = nil
-                self?.delayCountdownWindow?.orderOut(nil)
-                self?.delayCountdownWindow = nil
-                self?.removeDelayEscMonitors()
-                self?.beginRecording(rect: rect, screen: screen,
-                                     fpsOverride: fpsOverride,
-                                     onStopOverride: onStopOverride)
-            } else {
-                countdownView.remaining = remaining
-                countdownView.needsDisplay = true
-            }
+        delayTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.advanceRecordingCountdown() }
         }
     }
 
+    private func advanceRecordingCountdown() {
+        recordingCountdownRemaining -= 1
+        if recordingCountdownRemaining > 0 {
+            if let countdownView = delayCountdownWindow?.contentView as? CountdownView {
+                countdownView.remaining = recordingCountdownRemaining
+                countdownView.needsDisplay = true
+            }
+            return
+        }
+
+        delayTimer?.invalidate()
+        delayTimer = nil
+        delayCountdownWindow?.orderOut(nil)
+        delayCountdownWindow = nil
+        removeDelayEscMonitors()
+        let startRecording = recordingCountdownAction
+        recordingCountdownAction = nil
+        startRecording?()
+    }
+
     private func cancelRecordingCountdown() {
+        recordingCountdownAction = nil
         delayTimer?.invalidate()
         delayTimer = nil
         delayCountdownWindow?.orderOut(nil)

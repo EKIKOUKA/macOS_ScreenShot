@@ -1,34 +1,33 @@
 import XCTest
 
-@MainActor
-final class HistoryFileCleanupTests: XCTestCase {
-    private var directory: URL!
-    private let cleanupQueue = DispatchQueue(label: "macshot.tests.history-cleanup")
-    private let now = Date()
+nonisolated final class HistoryFileCleanupTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor private let cleanupQueue = DispatchQueue(label: "macshot.tests.history-cleanup")
+    @MainActor private let now = Date()
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    @MainActor override func tearDownWithErrorOnMainActor() throws {
         cleanupQueue.sync {}
         try FileManager.default.removeItem(at: directory)
     }
 
     @discardableResult
-    private func file(_ name: String, age: TimeInterval = 48 * 60 * 60) throws -> URL {
+    @MainActor private func file(_ name: String, age: TimeInterval = 48 * 60 * 60) throws -> URL {
         let url = directory.appendingPathComponent(name)
         try Data("retained capture bytes".utf8).write(to: url)
         try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: url.path)
         return url
     }
 
-    private func exists(_ name: String) -> Bool {
+    @MainActor private func exists(_ name: String) -> Bool {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path)
     }
 
-    func testMissingUnreadableAndPartlySalvagedIndexesPreserveEveryFile() throws {
+    @MainActor func testMissingUnreadableAndPartlySalvagedIndexesPreserveEveryFile() throws {
         let id = UUID().uuidString
         let names = ["\(id).png", "\(id)_raw.png", "\(id)_thumb.png", "\(id)_preview.png", "\(id)_annotations.json"]
         for name in names { try file(name) }
@@ -43,7 +42,7 @@ final class HistoryFileCleanupTests: XCTestCase {
         }
     }
 
-    func testACompleteIndexAllowsOnlyOldUnreferencedDerivedCachesToBeRemoved() throws {
+    @MainActor func testACompleteIndexAllowsOnlyOldUnreferencedDerivedCachesToBeRemoved() throws {
         let orphan = UUID().uuidString, known = UUID().uuidString, fresh = UUID().uuidString
         let originalSuffixes = [".png", "_raw.png", "_annotations.json", "_edit.json", "_other.png"]
         for suffix in originalSuffixes { try file(orphan + suffix) }
@@ -59,7 +58,7 @@ final class HistoryFileCleanupTests: XCTestCase {
         XCTAssertTrue(exists(fresh + "_thumb.png"))
     }
 
-    func testQueuedStartupCleanupPreservesFilesWrittenAfterTheIndexWasRead() throws {
+    @MainActor func testQueuedStartupCleanupPreservesFilesWrittenAfterTheIndexWasRead() throws {
         try Data("[]".utf8).write(to: directory.appendingPathComponent("index.json"))
         cleanupQueue.suspend()
         let history = ScreenshotHistory(directory: directory, cleanupQueue: cleanupQueue)
@@ -75,7 +74,7 @@ final class HistoryFileCleanupTests: XCTestCase {
         withExtendedLifetime(history) {}
     }
 
-    func testDuplicateRowsCannotPruneTheOnlyImageForThatIdentifier() throws {
+    @MainActor func testDuplicateRowsCannotPruneTheOnlyImageForThatIdentifier() throws {
         let id = UUID().uuidString
         try file(id + ".png")
         try Data("[{\"id\":\"\(id)\"},{\"id\":\"\(id)\"}]".utf8)
@@ -88,7 +87,7 @@ final class HistoryFileCleanupTests: XCTestCase {
         }
     }
 
-    func testInvalidNamesAreSkippedAndInvalidMetadataUsesSafeDefaults() throws {
+    @MainActor func testInvalidNamesAreSkippedAndInvalidMetadataUsesSafeDefaults() throws {
         let id = UUID().uuidString
         let data = try JSONSerialization.data(withJSONObject: [
             ["id": "invalid identifier", "fileExtension": "png"],
@@ -105,7 +104,7 @@ final class HistoryFileCleanupTests: XCTestCase {
         XCTAssertEqual(rows[0].pixelHeight, 0)
     }
 
-    func testUnusableDatesDoNotTrapWhenTheHistoryLabelIsDrawn() {
+    @MainActor func testUnusableDatesDoNotTrapWhenTheHistoryLabelIsDrawn() {
         for value in [Double.nan, .infinity, -.infinity, 1e200] {
             let entry = HistoryEntry(id: UUID().uuidString, fileExtension: "png",
                 timestamp: Date(timeIntervalSince1970: value), pixelWidth: 1, pixelHeight: 1)

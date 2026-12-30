@@ -4,17 +4,17 @@ import XCTest
 
 /// Independent decoding verifies the streaming container, palettes and timing.
 /// These are accelerated media tests, not real recording endurance tests.
-final class GIFEncoderTests: XCTestCase {
-    private var directory: URL!
-    override func setUpWithError() throws {
+nonisolated final class GIFEncoderTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
-    private var output: URL { directory.appendingPathComponent("out.gif") }
-    private func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 1_000_000_000) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor private var output: URL { directory.appendingPathComponent("out.gif") }
+    @MainActor private func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 1_000_000_000) }
 
-    func testVariablePresentationTimesAndFinalHoldDecodeCorrectly() throws {
+    @MainActor func testVariablePresentationTimesAndFinalHoldDecodeCorrectly() throws {
         let encoder = try GIFEncoder(url: output)
         let times = [0.0, 0.1, 0.45]
         for (index, seconds) in times.enumerated() {
@@ -28,7 +28,7 @@ final class GIFEncoderTests: XCTestCase {
         XCTAssertEqual(frames.loopCount, 0)
     }
 
-    func testUnchangedFramesCoalesceAndEightHourHoldSplitsWithoutReencoding() throws {
+    @MainActor func testUnchangedFramesCoalesceAndEightHourHoldSplitsWithoutReencoding() throws {
         let encoder = try GIFEncoder(url: output)
         let pixels = try GIFTestMedia.pixels(color: 0)
         for index in 0..<3000 { try encoder.addFrame(pixels, at: CMTime(value: Int64(index), timescale: 30)) }
@@ -43,7 +43,7 @@ final class GIFEncoderTests: XCTestCase {
         XCTAssertLessThan(try Data(contentsOf: output).count, 10_000)
     }
 
-    func testFractionalFramePeriodsHaveNoCumulativeDrift() throws {
+    @MainActor func testFractionalFramePeriodsHaveNoCumulativeDrift() throws {
         for fps in [5, 15, 24, 30] {
             let url = directory.appendingPathComponent("\(fps).gif")
             let encoder = try GIFEncoder(url: url)
@@ -58,14 +58,14 @@ final class GIFEncoderTests: XCTestCase {
         }
     }
 
-    func testVeryShortClipGetsTheMinimumRepresentablePositiveHold() throws {
+    @MainActor func testVeryShortClipGetsTheMinimumRepresentablePositiveHold() throws {
         let encoder = try GIFEncoder(url: output)
         try encoder.addFrame(GIFTestMedia.pixels(color: 2), at: .zero)
         try encoder.finish(at: time(0.001))
         XCTAssertEqual(try GIFTestMedia.decode(output).delays, [0.01])
     }
 
-    func testPaddedRowsAndRecycledBufferDoNotChangePreviousFrames() throws {
+    @MainActor func testPaddedRowsAndRecycledBufferDoNotChangePreviousFrames() throws {
         let encoder = try GIFEncoder(url: output)
         let pixels = try GIFTestMedia.pixels(color: 0, width: 37, height: 11)
         try encoder.addFrame(pixels, at: .zero)
@@ -78,14 +78,14 @@ final class GIFEncoderTests: XCTestCase {
         XCTAssertEqual(frames.size, CGSize(width: 37, height: 11))
     }
 
-    func testExistingDestinationSurvivesFailedInitialization() throws {
+    @MainActor func testExistingDestinationSurvivesFailedInitialization() throws {
         let original = Data("Existing user's file".utf8)
         try original.write(to: output)
         XCTAssertThrowsError(try GIFEncoder(url: output))
         XCTAssertEqual(try Data(contentsOf: output), original)
     }
 
-    func testChangedRectanglesPreserveAndErasePreviouslyDisplayedPixels() throws {
+    @MainActor func testChangedRectanglesPreserveAndErasePreviouslyDisplayedPixels() throws {
         let encoder = try GIFEncoder(url: output)
         let buffer = try GIFTestMedia.pixels(color: 1, width: 64, height: 32)
         for (index, x) in [4, 12, 20].enumerated() {
@@ -119,7 +119,7 @@ final class GIFEncoderTests: XCTestCase {
         }
     }
 
-    func testInvalidTimingAbortsAndRemovesPartialOutput() throws {
+    @MainActor func testInvalidTimingAbortsAndRemovesPartialOutput() throws {
         for invalid in [CMTime.invalid, .indefinite, .positiveInfinity, time(-1), .zero] {
             let encoder = try GIFEncoder(url: output)
             try encoder.addFrame(GIFTestMedia.pixels(color: 0), at: .zero)
@@ -129,14 +129,14 @@ final class GIFEncoderTests: XCTestCase {
         }
     }
 
-    func testMissingFramesOrDirectoryAreReported() throws {
+    @MainActor func testMissingFramesOrDirectoryAreReported() throws {
         let encoder = try GIFEncoder(url: output)
         XCTAssertThrowsError(try encoder.finish(at: time(1)))
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
         XCTAssertThrowsError(try GIFEncoder(url: directory.appendingPathComponent("missing/out.gif")))
     }
 
-    func testCompletedFileSurvivesRepeatedFinishAndInvalidAppend() throws {
+    @MainActor func testCompletedFileSurvivesRepeatedFinishAndInvalidAppend() throws {
         let encoder = try GIFEncoder(url: output)
         try encoder.addFrame(GIFTestMedia.pixels(color: 0), at: .zero)
         try encoder.finish(at: time(1))
@@ -146,7 +146,7 @@ final class GIFEncoderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output), original)
     }
 
-    func testWriteFailureIsThrownAndPartialFileIsRemoved() throws {
+    @MainActor func testWriteFailureIsThrownAndPartialFileIsRemoved() throws {
         let encoder = try GIFEncoder(url: output, writeData: { _, _ in throw CocoaError(.fileWriteOutOfSpace) })
         XCTAssertThrowsError(try encoder.addFrame(GIFTestMedia.pixels(color: 0), at: .zero)) { error in
             XCTAssertEqual((error as NSError).code, CocoaError.fileWriteOutOfSpace.rawValue)

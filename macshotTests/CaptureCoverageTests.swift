@@ -5,11 +5,11 @@ import XCTest
 /// returns a buffer of the requested Retina size with only the 1x content
 /// painted in the top-left quadrant and the rest transparent. Such a capture
 /// must be rejected so the content-filter path takes over.
-final class CaptureCoverageTests: XCTestCase {
+nonisolated final class CaptureCoverageTests: MainActorTestCase, @unchecked Sendable {
 
     /// An image whose top-left `paintedWidth` x `paintedHeight` pixels (image
     /// space, y down) are opaque and the rest left transparent.
-    private func capture(width: Int, height: Int, paintedWidth: Int, paintedHeight: Int) throws -> CGImage {
+    @MainActor private func capture(width: Int, height: Int, paintedWidth: Int, paintedHeight: Int) throws -> CGImage {
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(
             data: nil, width: width, height: height,
@@ -21,24 +21,24 @@ final class CaptureCoverageTests: XCTestCase {
         return try XCTUnwrap(context.makeImage())
     }
 
-    func testAFullyPaintedCaptureIsAccepted() throws {
+    @MainActor func testAFullyPaintedCaptureIsAccepted() throws {
         let image = try capture(width: 512, height: 288, paintedWidth: 512, paintedHeight: 288)
         XCTAssertFalse(ScreenCaptureManager.isUnderPaintedCapture(image))
     }
 
-    func testOneXContentInATwoXBufferIsRejected() throws {
+    @MainActor func testOneXContentInATwoXBufferIsRejected() throws {
         // 5120x2880 requested, 2560x1440 painted — scaled down to keep the test fast.
         let image = try capture(width: 512, height: 288, paintedWidth: 256, paintedHeight: 144)
         XCTAssertTrue(ScreenCaptureManager.isUnderPaintedCapture(image))
     }
 
-    func testAShortPaintedHeightIsStillRejected() throws {
+    @MainActor func testAShortPaintedHeightIsStillRejected() throws {
         // The reported file: 5120x2820 canvas, content about 2560x1410.
         let image = try capture(width: 512, height: 282, paintedWidth: 256, paintedHeight: 141)
         XCTAssertTrue(ScreenCaptureManager.isUnderPaintedCapture(image))
     }
 
-    func testClearCornersAloneDoNotRejectACapture() throws {
+    @MainActor func testClearCornersAloneDoNotRejectACapture() throws {
         // A fully painted display whose four corner pixels came back clear,
         // as a rounded-corner mask would leave them.
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
@@ -55,12 +55,12 @@ final class CaptureCoverageTests: XCTestCase {
         XCTAssertFalse(ScreenCaptureManager.isUnderPaintedCapture(image))
     }
 
-    func testAnEmptyCaptureIsRejected() throws {
+    @MainActor func testAnEmptyCaptureIsRejected() throws {
         let image = try capture(width: 64, height: 36, paintedWidth: 0, paintedHeight: 0)
         XCTAssertTrue(ScreenCaptureManager.isUnderPaintedCapture(image))
     }
 
-    func testASinglePixelCaptureIsJudgedByThatPixel() throws {
+    @MainActor func testASinglePixelCaptureIsJudgedByThatPixel() throws {
         XCTAssertFalse(ScreenCaptureManager.isUnderPaintedCapture(
             try capture(width: 1, height: 1, paintedWidth: 1, paintedHeight: 1)))
         XCTAssertTrue(ScreenCaptureManager.isUnderPaintedCapture(

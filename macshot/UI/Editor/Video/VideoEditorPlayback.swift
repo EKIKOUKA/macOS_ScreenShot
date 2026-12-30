@@ -199,7 +199,7 @@ final class VideoEditorPlayback {
     func pause() { player.pause() }
 
     /// Seeks exactly; rapid calls (scrubbing) coalesce to the latest target.
-    func seek(toSource time: Double, completion: (() -> Void)? = nil) {
+    func seek(toSource time: Double, completion: (@MainActor @Sendable () -> Void)? = nil) {
         let clamped = min(max(0, time), document.duration)
         requestedSourceTime = clamped
         currentSourceTime = clamped
@@ -219,7 +219,7 @@ final class VideoEditorPlayback {
         }
     }
 
-    private var pendingCompletion: (() -> Void)?
+    private var pendingCompletion: (@MainActor @Sendable () -> Void)?
 
     private func seekFinished() {
         seekInFlight = false

@@ -1,7 +1,7 @@
 import XCTest
 
-final class VideoTimelineMappingTests: XCTestCase {
-    func testRebuildingAnEarlierCutPreservesTheOldItemsSourcePlayhead() {
+nonisolated final class VideoTimelineMappingTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testRebuildingAnEarlierCutPreservesTheOldItemsSourcePlayhead() {
         let oldItem = VideoTimelineMapping(entries: [.init(compStart: 0, compEnd: 8, sourceStart: 2, factor: 1)])
         let newItem = VideoTimelineMapping(entries: [.init(compStart: 0, compEnd: 6, sourceStart: 4, factor: 1)])
         // The old player is at source 7s. Its current 5s clock must be read
@@ -12,7 +12,7 @@ final class VideoTimelineMappingTests: XCTestCase {
         XCTAssertEqual(oldItem.sourceTime(at: 5), 7)
     }
 
-    func testFreezeAndCutBoundariesMapInBothDirections() {
+    @MainActor func testFreezeAndCutBoundariesMapInBothDirections() {
         let mapping = VideoTimelineMapping(entries: [
             .init(compStart: 0, compEnd: 1, sourceStart: 2, factor: 2),
             .init(compStart: 1, compEnd: 2, sourceStart: 4, factor: 0),
@@ -32,7 +32,7 @@ final class VideoTimelineMappingTests: XCTestCase {
         XCTAssertEqual(mapping.compositionTime(at: .nan), 0)
     }
 
-    func testUneditedAssetsKeepTheirOriginalClock() {
+    @MainActor func testUneditedAssetsKeepTheirOriginalClock() {
         let mapping = VideoTimelineMapping(entries: [])
         XCTAssertEqual(mapping.sourceTime(at: 8), 8)
         XCTAssertEqual(mapping.compositionTime(at: 8), 8)

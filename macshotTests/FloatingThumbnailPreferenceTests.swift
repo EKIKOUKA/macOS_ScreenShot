@@ -1,16 +1,16 @@
 import XCTest
 
-final class FloatingThumbnailPreferenceTests: XCTestCase {
+nonisolated final class FloatingThumbnailPreferenceTests: MainActorTestCase, @unchecked Sendable {
 
     // MARK: - Stored preferences
 
-    func testClickActionDefaultsToDismiss() {
+    @MainActor func testClickActionDefaultsToDismiss() {
         withDefaults([ThumbnailClickAction.userDefaultsKey: nil]) {
             XCTAssertEqual(ThumbnailClickAction.current, .dismiss)
         }
     }
 
-    func testClickActionReadsEveryStoredCase() {
+    @MainActor func testClickActionReadsEveryStoredCase() {
         for action in ThumbnailClickAction.allCases {
             withDefaults([ThumbnailClickAction.userDefaultsKey: action.rawValue]) {
                 XCTAssertEqual(ThumbnailClickAction.current, action)
@@ -18,7 +18,7 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
         }
     }
 
-    func testClickActionFallsBackForUnknownValues() {
+    @MainActor func testClickActionFallsBackForUnknownValues() {
         for stored: Any in ["openInBrowser", "", 1, true] {
             withDefaults([ThumbnailClickAction.userDefaultsKey: stored]) {
                 XCTAssertEqual(ThumbnailClickAction.current, .dismiss, "\(stored)")
@@ -26,13 +26,13 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
         }
     }
 
-    func testEditBehaviorDefaultsToDismiss() {
+    @MainActor func testEditBehaviorDefaultsToDismiss() {
         withDefaults([ThumbnailEditBehavior.userDefaultsKey: nil]) {
             XCTAssertEqual(ThumbnailEditBehavior.current, .dismiss)
         }
     }
 
-    func testEditBehaviorReadsEveryStoredCase() {
+    @MainActor func testEditBehaviorReadsEveryStoredCase() {
         for behavior in ThumbnailEditBehavior.allCases {
             withDefaults([ThumbnailEditBehavior.userDefaultsKey: behavior.rawValue]) {
                 XCTAssertEqual(ThumbnailEditBehavior.current, behavior)
@@ -40,7 +40,7 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
         }
     }
 
-    func testEditBehaviorFallsBackForUnknownValues() {
+    @MainActor func testEditBehaviorFallsBackForUnknownValues() {
         for stored: Any in ["returnLater", "", 2, false] {
             withDefaults([ThumbnailEditBehavior.userDefaultsKey: stored]) {
                 XCTAssertEqual(ThumbnailEditBehavior.current, .dismiss, "\(stored)")
@@ -50,7 +50,7 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
 
     // MARK: - Editing bookkeeping
 
-    func testCloseBehaviorLeavesNoEditingState() {
+    @MainActor func testCloseBehaviorLeavesNoEditingState() {
         var state = ThumbnailEditingState()
         XCTAssertEqual(state.editorWillOpen(.dismiss), .dismissPreview)
         XCTAssertFalse(state.isEditing)
@@ -58,7 +58,7 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
         XCTAssertEqual(state.editorDidClose(), .ignored)
     }
 
-    func testKeptPreviewStaysEditingUntilEveryEditorCloses() {
+    @MainActor func testKeptPreviewStaysEditingUntilEveryEditorCloses() {
         var state = ThumbnailEditingState()
         XCTAssertEqual(state.editorWillOpen(.keep), .keepPreview)
         XCTAssertEqual(state.editorWillOpen(.keep), .keepPreview)
@@ -75,7 +75,7 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
         XCTAssertEqual(state.openEditorCount, 0)
     }
 
-    func testSuspendedPreviewReturnsOnlyAfterTheLastEditorCloses() {
+    @MainActor func testSuspendedPreviewReturnsOnlyAfterTheLastEditorCloses() {
         var state = ThumbnailEditingState()
         XCTAssertEqual(state.editorWillOpen(.returnAfterClose), .suspendPreview)
         XCTAssertTrue(state.isSuspended)
@@ -95,7 +95,7 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
         XCTAssertEqual(state.editorDidClose(), .ignored)
     }
 
-    func testPreviewCanBeEditedAgainAfterReturning() {
+    @MainActor func testPreviewCanBeEditedAgainAfterReturning() {
         var state = ThumbnailEditingState()
         _ = state.editorWillOpen(.returnAfterClose)
         XCTAssertEqual(state.editorDidClose(), .returnToStack)
@@ -106,37 +106,37 @@ final class FloatingThumbnailPreferenceTests: XCTestCase {
 
     // MARK: - Stacking
 
-    func testStackingAppendsWhenNoPreviewShowsTheEntry() {
+    @MainActor func testStackingAppendsWhenNoPreviewShowsTheEntry() {
         let plan = FloatingThumbnailStackPlan(
             existingEntryIDs: ["a", nil, "b"], newEntryID: "c", stacking: true)
         XCTAssertEqual(plan, FloatingThumbnailStackPlan(updateIndex: nil, dismissIndices: []))
     }
 
-    func testStackingUpdatesThePreviewForTheSameEntry() {
+    @MainActor func testStackingUpdatesThePreviewForTheSameEntry() {
         let plan = FloatingThumbnailStackPlan(
             existingEntryIDs: ["a", "b", "c"], newEntryID: "b", stacking: true)
         XCTAssertEqual(plan, FloatingThumbnailStackPlan(updateIndex: 1, dismissIndices: []))
     }
 
-    func testPreviewsWithoutAnEntryAreNeverUpdatedInPlace() {
+    @MainActor func testPreviewsWithoutAnEntryAreNeverUpdatedInPlace() {
         let plan = FloatingThumbnailStackPlan(
             existingEntryIDs: [nil, nil], newEntryID: nil, stacking: true)
         XCTAssertNil(plan.updateIndex)
     }
 
-    func testReplaceModeClosesEveryPreviewForANewCapture() {
+    @MainActor func testReplaceModeClosesEveryPreviewForANewCapture() {
         let plan = FloatingThumbnailStackPlan(
             existingEntryIDs: ["a", nil, "b"], newEntryID: "c", stacking: false)
         XCTAssertEqual(plan, FloatingThumbnailStackPlan(updateIndex: nil, dismissIndices: [0, 1, 2]))
     }
 
-    func testReplaceModeKeepsOnlyThePreviewBeingUpdated() {
+    @MainActor func testReplaceModeKeepsOnlyThePreviewBeingUpdated() {
         let plan = FloatingThumbnailStackPlan(
             existingEntryIDs: ["a", "b", nil, "c"], newEntryID: "b", stacking: false)
         XCTAssertEqual(plan, FloatingThumbnailStackPlan(updateIndex: 1, dismissIndices: [0, 2, 3]))
     }
 
-    func testOnlyTheFirstMatchingPreviewIsUpdated() {
+    @MainActor func testOnlyTheFirstMatchingPreviewIsUpdated() {
         let plan = FloatingThumbnailStackPlan(
             existingEntryIDs: ["a", "b", "b"], newEntryID: "b", stacking: false)
         XCTAssertEqual(plan, FloatingThumbnailStackPlan(updateIndex: 1, dismissIndices: [0, 2]))

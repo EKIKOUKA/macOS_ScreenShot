@@ -5,13 +5,13 @@ import XCTest
 /// The pieces of the out-of-process OCR path that run without the XPC service.
 /// The service itself, its sandboxed launch and its recovery from a stuck
 /// Vision request are exercised in the real app by scripts/probe-ocr-service.sh.
-final class OCRServiceTests: XCTestCase {
+nonisolated final class OCRServiceTests: MainActorTestCase, @unchecked Sendable {
 
-    private func cgImage(_ image: NSImage) throws -> CGImage {
+    @MainActor private func cgImage(_ image: NSImage) throws -> CGImage {
         try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
     }
 
-    private func textImage(_ text: String) -> CGImage {
+    @MainActor private func textImage(_ text: String) -> CGImage {
         let context = CGContext(data: nil, width: 900, height: 160, bitsPerComponent: 8, bytesPerRow: 900 * 4,
                                 space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -27,7 +27,7 @@ final class OCRServiceTests: XCTestCase {
 
     // MARK: - Pixels across the process boundary
 
-    func testPixelsSurviveTheTrip() throws {
+    @MainActor func testPixelsSurviveTheTrip() throws {
         let source = try cgImage(ImageProbe.quadrantImage(width: 64, height: 48))
         let packed = try XCTUnwrap(OCRServicePixels.pack(source))
         XCTAssertEqual(packed.width, 64)
@@ -47,7 +47,7 @@ final class OCRServiceTests: XCTestCase {
         }
     }
 
-    func testTheServiceRejectsInconsistentPixels() {
+    @MainActor func testTheServiceRejectsInconsistentPixels() {
         let data = Data(count: 16 * 4 * 4)
         XCTAssertNotNil(OCRServicePixels.unpack(data, width: 16, height: 4, bytesPerRow: 64))
         XCTAssertNil(OCRServicePixels.unpack(data, width: 16, height: 5, bytesPerRow: 64), "buffer too short")
@@ -59,7 +59,7 @@ final class OCRServiceTests: XCTestCase {
 
     // MARK: - Substring boxes
 
-    func testCharacterBoxesSkipWhitespace() {
+    @MainActor func testCharacterBoxesSkipWhitespace() {
         let boxes = OCRCharacterBoxes.compute(text: "ab c") { range in
             CGRect(x: CGFloat("ab c".distance(from: "ab c".startIndex, to: range.lowerBound)), y: 0, width: 1, height: 1)
         }
@@ -68,7 +68,7 @@ final class OCRServiceTests: XCTestCase {
         XCTAssertNil(boxes[2], "Vision's box for a space spans to the image edge, so it's dropped")
     }
 
-    func testSubstringBoxIsTheUnionOfItsCharacters() throws {
+    @MainActor func testSubstringBoxIsTheUnionOfItsCharacters() throws {
         let text = "pay jane@x.io now"
         let boxes = OCRCharacterBoxes.compute(text: text) { range in
             let offset = CGFloat(text.distance(from: text.startIndex, to: range.lowerBound))
@@ -90,7 +90,7 @@ final class OCRServiceTests: XCTestCase {
         XCTAssertNil(OCRCharacterBoxes.union(text: text, boxes: [], range: email), "boxes not requested")
     }
 
-    func testCharacterBoxesCountGraphemesNotCodeUnits() throws {
+    @MainActor func testCharacterBoxesCountGraphemesNotCodeUnits() throws {
         let text = "e\u{301} 👍🏽 ok"
         let boxes = OCRCharacterBoxes.compute(text: text) { _ in CGRect(x: 0, y: 0, width: 1, height: 1) }
         XCTAssertEqual(boxes.count, text.count)
@@ -98,7 +98,7 @@ final class OCRServiceTests: XCTestCase {
         XCTAssertNotNil(OCRCharacterBoxes.union(text: text, boxes: boxes, range: ok))
     }
 
-    func testResponseRoundTripKeepsMissingBoxes() throws {
+    @MainActor func testResponseRoundTripKeepsMissingBoxes() throws {
         let response = OCRServiceResponse(lines: [
             OCRServiceLine(text: "a b", boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4),
                            characterBoxes: [CGRect(x: 0.1, y: 0.2, width: 0.05, height: 0.4), nil,
@@ -113,7 +113,7 @@ final class OCRServiceTests: XCTestCase {
 
     // MARK: - Routing without a usable service
 
-    private func recognize(_ client: OCRServiceClient, _ image: CGImage) -> (text: String, route: OCRServiceClient.Route?) {
+    @MainActor private func recognize(_ client: OCRServiceClient, _ image: CGImage) -> (text: String, route: OCRServiceClient.Route?) {
         let done = expectation(description: "OCR")
         var text = ""
         var route: OCRServiceClient.Route?
@@ -126,14 +126,14 @@ final class OCRServiceTests: XCTestCase {
         return (text, route)
     }
 
-    func testWithoutAnEmbeddedServiceOCRRunsInProcess() {
+    @MainActor func testWithoutAnEmbeddedServiceOCRRunsInProcess() {
         XCTAssertNil(OCRServiceClient.embeddedServiceName(), "the test runner embeds no service")
         let result = recognize(OCRServiceClient(serviceName: nil), textImage("Golden Gate Bridge"))
         XCTAssertEqual(result.route, .inProcess)
         XCTAssertTrue(result.text.contains("Golden Gate"), result.text)
     }
 
-    func testAServiceThatCannotLaunchStillReturnsTextThenStopsBeingTried() {
+    @MainActor func testAServiceThatCannotLaunchStillReturnsTextThenStopsBeingTried() {
         let client = OCRServiceClient(serviceName: "com.sw33tlie.macshot.tests.no-such-service")
         client.setTiming(.init(softTimeout: 10, hardDeadline: 120, fastTimeout: 10, relaunchThrottle: 0))
         let image = textImage("Invoice total due Friday")
@@ -150,7 +150,7 @@ final class OCRServiceTests: XCTestCase {
                        + "or only the fast model on macOS 27 where in-process accurate OCR can hang")
     }
 
-    func testAReplacedYoungServiceIsNotWaitedOn() {
+    @MainActor func testAReplacedYoungServiceIsNotWaitedOn() {
         let client = OCRServiceClient(serviceName: "com.sw33tlie.macshot.tests.no-such-service")
         let image = textImage("Invoice total due Friday")
         XCTAssertEqual(recognize(client, image).route, .fastAfterServiceFailure)

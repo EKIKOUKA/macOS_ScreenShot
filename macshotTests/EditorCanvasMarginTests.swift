@@ -4,10 +4,9 @@ import XCTest
 /// Editing near and past the image edge (#497 follow-up): handles that stick
 /// out of the image must stay reachable, nothing new may be drawn outside it,
 /// and undoing a canvas change must put annotations back with the image.
-@MainActor
-final class EditorCanvasMarginTests: XCTestCase {
+nonisolated final class EditorCanvasMarginTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeEditor(width: CGFloat = 300, height: CGFloat = 200) -> EditorView {
+    @MainActor private func makeEditor(width: CGFloat = 300, height: CGFloat = 200) -> EditorView {
         let view = EditorView()
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         view.layoutEditorDocument(forImageSize: NSSize(width: width, height: height))
@@ -16,7 +15,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         return view
     }
 
-    func testTheDocumentHasAMarginButCanvasCoordinatesDoNotMove() {
+    @MainActor func testTheDocumentHasAMarginButCanvasCoordinatesDoNotMove() {
         let editor = makeEditor(width: 300, height: 200)
         let m = OverlayView.editorDocumentMargin
         XCTAssertEqual(editor.frame.size, NSSize(width: 300 + 2 * m, height: 200 + 2 * m))
@@ -27,7 +26,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertEqual(editor.viewToCanvas(NSPoint(x: -10, y: 250)), NSPoint(x: -10, y: 250))
     }
 
-    func testExportIsStillJustTheImage() throws {
+    @MainActor func testExportIsStillJustTheImage() throws {
         let editor = makeEditor(width: 300, height: 200)
         // Partly outside the image: export clips it as before.
         editor.annotations = [Annotation(tool: .filledRectangle, startPoint: NSPoint(x: 250, y: 150),
@@ -37,7 +36,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertEqual(image.size, NSSize(width: 300, height: 200))
     }
 
-    func testAnnotationsPastTheEdgeCanStillBePickedUp() {
+    @MainActor func testAnnotationsPastTheEdgeCanStillBePickedUp() {
         let editor = makeEditor()
         let inside = NSPoint(x: 100, y: 100)
         let pastEdge = NSPoint(x: 320, y: 100)
@@ -54,7 +53,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertFalse(editor.pointIsInSelection(pastEdge))
     }
 
-    func testCanvasLayoutFollowsImageSizeChanges() {
+    @MainActor func testCanvasLayoutFollowsImageSizeChanges() {
         let editor = makeEditor(width: 300, height: 200)
         let m = OverlayView.editorDocumentMargin
         editor.layoutEditorDocument(forImageSize: NSSize(width: 120, height: 90))
@@ -62,7 +61,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertEqual(editor.bounds.origin, NSPoint(x: -m, y: -m))
     }
 
-    func testTheOverlayIsNotResizedByTheEditorLayout() {
+    @MainActor func testTheOverlayIsNotResizedByTheEditorLayout() {
         let overlay = OverlayView()
         overlay.frame = NSRect(x: 0, y: 0, width: 500, height: 400)
         overlay.layoutEditorDocument(forImageSize: NSSize(width: 10, height: 10))
@@ -72,7 +71,7 @@ final class EditorCanvasMarginTests: XCTestCase {
 
     // MARK: - Undo puts annotations back with the image
 
-    func testUndoingAFlipUnmirrorsTheAnnotations() {
+    @MainActor func testUndoingAFlipUnmirrorsTheAnnotations() {
         let editor = makeEditor(width: 300, height: 200)
         let arrow = Annotation(tool: .arrow, startPoint: NSPoint(x: 20, y: 30),
                                endPoint: NSPoint(x: 80, y: 90), color: .red, strokeWidth: 3)
@@ -92,7 +91,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertEqual(arrow.endPoint.x, 220, accuracy: 0.001)
     }
 
-    func testUndoingAFlipKeepsRestoredCensorsBaked() throws {
+    @MainActor func testUndoingAFlipKeepsRestoredCensorsBaked() throws {
         // A censor reopened from history or a project has its bake but no
         // source image. Undo must never leave it unbaked (its preview is a
         // translucent fill that shows what it was hiding).
@@ -113,7 +112,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertNotNil(censor.bakedBlurNSImage, "redo un-baked the censor")
     }
 
-    func testARestoredCensorCanBeMovedWithoutLosingItsPixelation() {
+    @MainActor func testARestoredCensorCanBeMovedWithoutLosingItsPixelation() {
         // Censors reopened from history/projects (or moved over from the
         // overlay) arrive baked but without a source. Moving one re-bakes it,
         // which needs the editor's image.
@@ -132,7 +131,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertNotNil(censor.bakedBlurNSImage, "moved censor re-baked from the editor image")
     }
 
-    func testFlippingKeepsEffectSourcesOnTheCurrentImage() {
+    @MainActor func testFlippingKeepsEffectSourcesOnTheCurrentImage() {
         let editor = makeEditor(width: 300, height: 200)
         let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: 20, y: 20),
                                 endPoint: NSPoint(x: 120, y: 80), color: .black, strokeWidth: 2)
@@ -144,7 +143,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertTrue(censor.sourceImage === editor.screenshotImage)
     }
 
-    func testUndoingCanvasGrowthKeepsCensorsBaked() {
+    @MainActor func testUndoingCanvasGrowthKeepsCensorsBaked() {
         let editor = makeEditor(width: 300, height: 200)
         let censor = Annotation(tool: .pixelate, startPoint: NSPoint(x: 20, y: 20),
                                 endPoint: NSPoint(x: 120, y: 80), color: .black, strokeWidth: 2)
@@ -160,7 +159,7 @@ final class EditorCanvasMarginTests: XCTestCase {
         XCTAssertNotNil(censor.bakedBlurNSImage)
     }
 
-    func testUndoingCanvasGrowthMovesAnnotationsBack() {
+    @MainActor func testUndoingCanvasGrowthMovesAnnotationsBack() {
         let editor = makeEditor(width: 300, height: 200)
         let arrow = Annotation(tool: .arrow, startPoint: NSPoint(x: 20, y: 30),
                                endPoint: NSPoint(x: 80, y: 90), color: .red, strokeWidth: 3)
@@ -184,9 +183,8 @@ final class EditorCanvasMarginTests: XCTestCase {
 
 /// Arrange screenshots precisely (#497 comment): arrow keys nudge the
 /// selection, Shift for 10 pt, and a run of nudges undoes in one step.
-@MainActor
-final class AnnotationNudgeTests: XCTestCase {
-    private func makeEditor() -> EditorView {
+nonisolated final class AnnotationNudgeTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func makeEditor() -> EditorView {
         let view = EditorView()
         view.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         view.layoutEditorDocument(forImageSize: NSSize(width: 300, height: 200))
@@ -195,14 +193,14 @@ final class AnnotationNudgeTests: XCTestCase {
         return view
     }
 
-    private func arrow(_ keyCode: UInt16, shift: Bool = false) -> NSEvent {
+    @MainActor private func arrow(_ keyCode: UInt16, shift: Bool = false) -> NSEvent {
         // Arrow keys carry the function-key private-use characters.
         let character: Int = [123: 0xF702, 124: 0xF703, 125: 0xF701, 126: 0xF700][Int(keyCode)]!
         return TestKeyEvent.keyDown(characters: String(UnicodeScalar(character)!), keyCode: keyCode,
                                     modifiers: shift ? [.shift, .function, .numericPad] : [.function, .numericPad])
     }
 
-    func testArrowsNudgeTheSelectionAndUndoAsOneStep() {
+    @MainActor func testArrowsNudgeTheSelectionAndUndoAsOneStep() {
         let editor = makeEditor()
         let rect = Annotation(tool: .rectangle, startPoint: NSPoint(x: 50, y: 50), endPoint: NSPoint(x: 100, y: 90),
                               color: .red, strokeWidth: 3)
@@ -225,7 +223,7 @@ final class AnnotationNudgeTests: XCTestCase {
         XCTAssertEqual(editor.annotations.count, 1)
     }
 
-    func testNudgesAfterASaveStillCountAsChanges() {
+    @MainActor func testNudgesAfterASaveStillCountAsChanges() {
         // The editor compares undo identities to decide whether to warn on
         // close. A coalesced nudge adds no undo entry but must still change it.
         let editor = makeEditor()
@@ -245,7 +243,7 @@ final class AnnotationNudgeTests: XCTestCase {
         XCTAssertEqual(rect.startPoint, NSPoint(x: 50, y: 50), "still one undo step")
     }
 
-    func testNudgingSeveralAnnotationsUndoesTogether() {
+    @MainActor func testNudgingSeveralAnnotationsUndoesTogether() {
         let editor = makeEditor()
         let a = Annotation(tool: .rectangle, startPoint: NSPoint(x: 10, y: 10), endPoint: NSPoint(x: 40, y: 40),
                            color: .red, strokeWidth: 3)

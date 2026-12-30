@@ -3,10 +3,9 @@ import XCTest
 
 /// macOS 27 hides menu symbol images by default (#313); the capture and
 /// record items ask to keep theirs.
-@MainActor
-final class MenuItemImageVisibilityTests: XCTestCase {
+nonisolated final class MenuItemImageVisibilityTests: MainActorTestCase, @unchecked Sendable {
 
-    func testKeepImageVisibleAsksForTheImageOnMacOS27AndIsHarmlessBefore() {
+    @MainActor func testKeepImageVisibleAsksForTheImageOnMacOS27AndIsHarmlessBefore() {
         let item = NSMenuItem(title: "Capture Area", action: nil, keyEquivalent: "")
         item.image = NSImage(systemSymbolName: "crop", accessibilityDescription: nil)
         item.keepImageVisible()
@@ -21,9 +20,8 @@ final class MenuItemImageVisibilityTests: XCTestCase {
 
 /// #497: with the menu bar menu open, ⌘V opens the clipboard image and ⌘O a
 /// file, unless the user already chose a shortcut or another item owns it.
-@MainActor
-final class StatusMenuDefaultShortcutTests: XCTestCase {
-    func testDefaultChordIsAddedWhenFree() {
+nonisolated final class StatusMenuDefaultShortcutTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testDefaultChordIsAddedWhenFree() {
         let menu = NSMenu()
         let item = NSMenuItem(title: "Open from Clipboard", action: nil, keyEquivalent: "")
         menu.addItem(item)
@@ -32,7 +30,7 @@ final class StatusMenuDefaultShortcutTests: XCTestCase {
         XCTAssertEqual(item.keyEquivalentModifierMask, .command)
     }
 
-    func testAUserShortcutIsKept() {
+    @MainActor func testAUserShortcutIsKept() {
         let menu = NSMenu()
         let item = NSMenuItem(title: "Open from Clipboard", action: nil, keyEquivalent: "p")
         item.keyEquivalentModifierMask = [.command, .shift]
@@ -42,7 +40,7 @@ final class StatusMenuDefaultShortcutTests: XCTestCase {
         XCTAssertEqual(item.keyEquivalentModifierMask, [.command, .shift])
     }
 
-    func testAChordAnotherItemOwnsIsNotDuplicated() {
+    @MainActor func testAChordAnotherItemOwnsIsNotDuplicated() {
         let menu = NSMenu()
         let other = NSMenuItem(title: "Pin from Clipboard", action: nil, keyEquivalent: "v")
         other.keyEquivalentModifierMask = .command

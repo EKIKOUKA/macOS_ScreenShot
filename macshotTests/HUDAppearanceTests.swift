@@ -1,16 +1,16 @@
 import Cocoa
 import XCTest
 
-final class HUDAppearanceTests: XCTestCase {
+nonisolated final class HUDAppearanceTests: MainActorTestCase, @unchecked Sendable {
 
-    private func brightness(_ color: NSColor) -> CGFloat {
+    @MainActor private func brightness(_ color: NSColor) -> CGFloat {
         let rgb = color.usingColorSpace(.deviceRGB) ?? color
         var value: CGFloat = 0
         rgb.getHue(nil, saturation: nil, brightness: &value, alpha: nil)
         return value
     }
 
-    func testMissingAppearanceStaysOnTheDarkPalette() {
+    @MainActor func testMissingAppearanceStaysOnTheDarkPalette() {
         withDefaults([HUDAppearance.defaultsKey: nil]) {
             XCTAssertEqual(HUDAppearance.current, .dark)
             let aqua = NSAppearance(named: .aqua)!
@@ -23,7 +23,7 @@ final class HUDAppearanceTests: XCTestCase {
         }
     }
 
-    func testExplicitDarkKeepsStoredColors() {
+    @MainActor func testExplicitDarkKeepsStoredColors() {
         withDefaults([HUDAppearance.defaultsKey: HUDAppearance.dark.rawValue]) {
             let aqua = NSAppearance(named: .aqua)!
             XCTAssertEqual(HUDAppearance.dark.resolved(using: aqua), .dark)
@@ -34,7 +34,7 @@ final class HUDAppearanceTests: XCTestCase {
         }
     }
 
-    func testLightUsesFixedPaletteEvenWhenStoredIconIsWhite() {
+    @MainActor func testLightUsesFixedPaletteEvenWhenStoredIconIsWhite() {
         withDefaults([
             HUDAppearance.defaultsKey: HUDAppearance.light.rawValue,
             "toolbarIconColor": nil,
@@ -50,7 +50,7 @@ final class HUDAppearanceTests: XCTestCase {
         }
     }
 
-    func testSystemFollowsTheInjectedAppearance() {
+    @MainActor func testSystemFollowsTheInjectedAppearance() {
         withDefaults([HUDAppearance.defaultsKey: HUDAppearance.system.rawValue]) {
             let aqua = NSAppearance(named: .aqua)!
             let darkAqua = NSAppearance(named: .darkAqua)!
@@ -67,7 +67,7 @@ final class HUDAppearanceTests: XCTestCase {
 
     /// Existing installs have no `hudAppearance` key: the chrome must paint
     /// exactly the stored theme colors, as before the setting existed.
-    func testDefaultChromeColorsAreTheStoredTheme() {
+    @MainActor func testDefaultChromeColorsAreTheStoredTheme() {
         withDefaults([HUDAppearance.defaultsKey: nil]) {
             XCTAssertFalse(ToolbarLayout.usesLightPalette)
             XCTAssertEqual(ToolbarLayout.iconColor, ToolbarLayout.storedIconColor)
@@ -75,14 +75,14 @@ final class HUDAppearanceTests: XCTestCase {
         }
     }
 
-    func testUnknownStoredValueFallsBackToDark() {
+    @MainActor func testUnknownStoredValueFallsBackToDark() {
         withDefaults([HUDAppearance.defaultsKey: "sepia"]) {
             XCTAssertEqual(HUDAppearance.current, .dark)
             XCTAssertFalse(ToolbarLayout.usesLightPalette)
         }
     }
 
-    func testFixedLightUsesTheLightPaletteWithoutAnAppearance() {
+    @MainActor func testFixedLightUsesTheLightPaletteWithoutAnAppearance() {
         withDefaults([HUDAppearance.defaultsKey: HUDAppearance.light.rawValue]) {
             XCTAssertEqual(HUDAppearance.current.resolved, .light)
             XCTAssertTrue(ToolbarLayout.usesLightPalette)

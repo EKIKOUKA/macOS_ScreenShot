@@ -1,9 +1,8 @@
 import Cocoa
 import XCTest
 
-@MainActor
-final class RecordingSetupTests: XCTestCase {
-    private func withOverlay(_ body: (RecordingSetupOverlay, RecordingSetupDelegate) -> Void) {
+nonisolated final class RecordingSetupTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func withOverlay(_ body: (RecordingSetupOverlay, RecordingSetupDelegate) -> Void) {
         withDefaults([
             "recordMouseHighlight": false, "recordKeystroke": false,
             "recordMicAudio": false, "recordWebcam": false,
@@ -21,7 +20,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testBothInputOverlayButtonsRequestPermissionBeforeEnabling() {
+    @MainActor func testBothInputOverlayButtonsRequestPermissionBeforeEnabling() {
         withOverlay { view, delegate in
             view.permissionGranted = false
             for (action, key) in [(ToolbarButtonAction.mouseHighlight, "recordMouseHighlight"),
@@ -34,7 +33,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testInputOverlayCanBeEnabledAfterPermissionAndDisabledAfterRevocation() {
+    @MainActor func testInputOverlayCanBeEnabledAfterPermissionAndDisabledAfterRevocation() {
         withOverlay { view, delegate in
             for (action, key) in [(ToolbarButtonAction.mouseHighlight, "recordMouseHighlight"),
                                   (.showKeystrokes, "recordKeystroke")] {
@@ -49,7 +48,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testSavedMouseHighlightWithoutPermissionStaysOffWithoutPromptingOnEntry() {
+    @MainActor func testSavedMouseHighlightWithoutPermissionStaysOffWithoutPromptingOnEntry() {
         withOverlay { view, delegate in
             view.permissionGranted = false
             UserDefaults.standard.set(true, forKey: "recordMouseHighlight")
@@ -75,7 +74,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testRecordingSetupDisablesBothUnavailableSavedOptionsWithoutPrompting() {
+    @MainActor func testRecordingSetupDisablesBothUnavailableSavedOptionsWithoutPrompting() {
         withOverlay { view, delegate in
             view.permissionGranted = false
             UserDefaults.standard.set(true, forKey: "recordMouseHighlight")
@@ -87,7 +86,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testRecordingSetupKeepsPermittedInputOptionsAndDoesNotPromptWhenDisabled() {
+    @MainActor func testRecordingSetupKeepsPermittedInputOptionsAndDoesNotPromptWhenDisabled() {
         withOverlay { view, delegate in
             view.permissionGranted = false
             view.isRecording = true
@@ -103,7 +102,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testSpaceStartsMoveInBothScreenshotAndRecordingSetup() {
+    @MainActor func testSpaceStartsMoveInBothScreenshotAndRecordingSetup() {
         withOverlay { view, _ in
             let space = TestKeyEvent.keyDown(characters: " ", keyCode: 49)
             view.keyDown(with: space)
@@ -115,7 +114,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testRecordingMoveUsesConfiguredCharacterAndRejectsModifiedOrRepeatedKeys() {
+    @MainActor func testRecordingMoveUsesConfiguredCharacterAndRejectsModifiedOrRepeatedKeys() {
         withOverlay { view, _ in
             ToolShortcutManager.setKey("k", for: .moveSelection)
             view.isRecording = true
@@ -134,7 +133,7 @@ final class RecordingSetupTests: XCTestCase {
         }
     }
 
-    func testRecordingMoveStillRequiresSelectionAndDoesNotEnableScreenshotActions() {
+    @MainActor func testRecordingMoveStillRequiresSelectionAndDoesNotEnableScreenshotActions() {
         withOverlay { view, delegate in
             view.isRecording = true
             view.clearSelection()

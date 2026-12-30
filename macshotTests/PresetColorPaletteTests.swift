@@ -4,9 +4,9 @@ import XCTest
 /// The preset swatches are a user setting with no fixed length, so they must
 /// round-trip exactly, fall back to the shipped palette when unset, and never
 /// lose colors when one entry is corrupt.
-final class PresetColorPaletteTests: XCTestCase {
+nonisolated final class PresetColorPaletteTests: MainActorTestCase, @unchecked Sendable {
 
-    private func hex(_ color: NSColor) -> String {
+    @MainActor private func hex(_ color: NSColor) -> String {
         guard let c = color.usingColorSpace(.sRGB) else { return "nil" }
         return String(format: "%02X%02X%02X",
                       Int(round(c.redComponent * 255)),
@@ -14,18 +14,18 @@ final class PresetColorPaletteTests: XCTestCase {
                       Int(round(c.blueComponent * 255)))
     }
 
-    private func withEmptyPalette(_ body: () -> Void) {
+    @MainActor private func withEmptyPalette(_ body: () -> Void) {
         withDefaults([PresetColorPalette.defaultsKey: nil]) { body() }
     }
 
-    func testUnsetPaletteUsesTheShippedColors() {
+    @MainActor func testUnsetPaletteUsesTheShippedColors() {
         withEmptyPalette {
             XCTAssertEqual(PresetColorPalette.colors.count, PresetColorPalette.defaultColors.count)
             XCTAssertEqual(hex(PresetColorPalette.colors[0]), hex(.systemRed))
         }
     }
 
-    func testColorsReadBackExactly() {
+    @MainActor func testColorsReadBackExactly() {
         withEmptyPalette {
             PresetColorPalette.save([
                 NSColor(srgbRed: 1, green: 0.4, blue: 0.2, alpha: 1),
@@ -38,7 +38,7 @@ final class PresetColorPaletteTests: XCTestCase {
         }
     }
 
-    func testTheListCanGrowAndShrink() {
+    @MainActor func testTheListCanGrowAndShrink() {
         withEmptyPalette {
             let expanded = PresetColorPalette.defaultColors + (0..<8).map {
                 NSColor(srgbRed: CGFloat($0) / 8, green: 0.5, blue: 0.5, alpha: 1)
@@ -51,7 +51,7 @@ final class PresetColorPaletteTests: XCTestCase {
         }
     }
 
-    func testAnEmptyListStaysEmpty() {
+    @MainActor func testAnEmptyListStaysEmpty() {
         withEmptyPalette {
             PresetColorPalette.save([])
             XCTAssertTrue(PresetColorPalette.colors.isEmpty,
@@ -59,7 +59,7 @@ final class PresetColorPaletteTests: XCTestCase {
         }
     }
 
-    func testAnEmptyListIsNotConfusedWithAnUnsetOne() {
+    @MainActor func testAnEmptyListIsNotConfusedWithAnUnsetOne() {
         withEmptyPalette {
             PresetColorPalette.save([])
             XCTAssertTrue(PresetColorPalette.colors.isEmpty, "an explicit empty list survives")
@@ -70,7 +70,7 @@ final class PresetColorPaletteTests: XCTestCase {
         }
     }
 
-    func testCorruptEntriesAreDroppedNotSubstituted() {
+    @MainActor func testCorruptEntriesAreDroppedNotSubstituted() {
         withEmptyPalette {
             withDefaults([PresetColorPalette.defaultsKey: ["zzzzzz", "00FF00", "00112233"]]) {
                 let colors = PresetColorPalette.colors
@@ -80,7 +80,7 @@ final class PresetColorPaletteTests: XCTestCase {
         }
     }
 
-    func testTheListIsCappedOnSave() {
+    @MainActor func testTheListIsCappedOnSave() {
         withEmptyPalette {
             let many = (0..<(PresetColorPalette.maxCount + 10)).map {
                 NSColor(srgbRed: CGFloat($0) / 40, green: 0.5, blue: 0.5, alpha: 1)
@@ -92,7 +92,7 @@ final class PresetColorPaletteTests: XCTestCase {
         }
     }
 
-    func testAnOversizedStoredListIsCappedOnLoad() {
+    @MainActor func testAnOversizedStoredListIsCappedOnLoad() {
         // An imported settings file or hand-edited plist can carry any length.
         let stored = Array(repeating: "112233", count: PresetColorPalette.maxCount + 5)
         withDefaults([PresetColorPalette.defaultsKey: stored]) {
@@ -100,32 +100,32 @@ final class PresetColorPaletteTests: XCTestCase {
         }
     }
 
-    func testNonStringEntriesDoNotDiscardTheList() {
+    @MainActor func testNonStringEntriesDoNotDiscardTheList() {
         withDefaults([PresetColorPalette.defaultsKey: ["FF0000", 42, "0000FF"] as [Any]]) {
             XCTAssertEqual(PresetColorPalette.colors.map(hex), ["FF0000", "0000FF"])
         }
     }
 
-    func testAValueThatIsNotAListFallsBackToTheShippedColors() {
+    @MainActor func testAValueThatIsNotAListFallsBackToTheShippedColors() {
         withDefaults([PresetColorPalette.defaultsKey: "FF0000"]) {
             XCTAssertEqual(PresetColorPalette.colors.count, PresetColorPalette.defaultColors.count)
         }
     }
 
-    func testSignedHexIsRejected() {
+    @MainActor func testSignedHexIsRejected() {
         XCTAssertNil(NSColor(presetHex: "+FFFFF"))
         XCTAssertNil(NSColor(presetHex: "-00000"))
         XCTAssertNotNil(NSColor(presetHex: "abcdef"))
     }
 
-    func testOpacityIsNotStored() {
+    @MainActor func testOpacityIsNotStored() {
         withEmptyPalette {
             PresetColorPalette.save([NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 0.3)])
             XCTAssertEqual(PresetColorPalette.colors.first?.alphaComponent, 1)
         }
     }
 
-    func testPickerAtTheCapStaysCompact() {
+    @MainActor func testPickerAtTheCapStaysCompact() {
         let picker = ColorPickerView()
         let twelve = picker.preferredSize.height
         picker.presetColors = Array(repeating: .systemBlue, count: PresetColorPalette.maxCount)
@@ -134,7 +134,7 @@ final class PresetColorPaletteTests: XCTestCase {
                                  "the cap allows at most two rows more than the shipped palette")
     }
 
-    func testResetClearsTheOverrides() {
+    @MainActor func testResetClearsTheOverrides() {
         withEmptyPalette {
             PresetColorPalette.save([.systemTeal])
             PresetColorPalette.reset()

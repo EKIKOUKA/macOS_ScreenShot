@@ -47,7 +47,7 @@ enum VisionOCR {
         cgImage: CGImage,
         recognitionLevel: VNRequestTextRecognitionLevel,
         preferredLanguages: [String] = userLanguages(),
-        completion: @escaping (Result<[OCRTextObservation], Error>) -> Void
+        completion: @escaping @Sendable (Result<[OCRTextObservation], Error>) -> Void
     ) -> () -> Void {
         if #available(macOS 15.0, *) {
             let task = Task.detached(priority: .userInitiated) {
@@ -225,7 +225,7 @@ struct OCRTextObservation: @unchecked Sendable {
 /// the caller twice or replace the fast retry's result. A task group would wait
 /// for an uncooperative Vision task at scope exit, defeating the timeout.
 final class OCRRecognitionSession: @unchecked Sendable {
-    typealias AttemptCompletion = (Result<[OCRTextObservation], Error>) -> Void
+    typealias AttemptCompletion = @Sendable (Result<[OCRTextObservation], Error>) -> Void
     typealias StartAttempt = (VNRequestTextRecognitionLevel, @escaping AttemptCompletion) -> () -> Void
 
     enum Failure: LocalizedError {

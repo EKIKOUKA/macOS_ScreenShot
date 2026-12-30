@@ -3,22 +3,22 @@ import XCTest
 /// "Restart macshot" (permission reset, settings import) launches the
 /// replacement while the old instance still runs. The replacement must not
 /// quit as a duplicate, but a real second launch still must.
-final class RelaunchHandoffTests: XCTestCase {
-    private var defaults: UserDefaults!
-    private var suiteName: String!
+nonisolated final class RelaunchHandoffTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var defaults: UserDefaults!
+    @MainActor private var suiteName: String!
 
-    override func setUp() {
-        super.setUp()
+    @MainActor override func setUpOnMainActor() {
+        super.setUpOnMainActor()
         suiteName = "RelaunchHandoffTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
     }
 
-    override func tearDown() {
+    @MainActor override func tearDownOnMainActor() {
         defaults.removePersistentDomain(forName: suiteName)
-        super.tearDown()
+        super.tearDownOnMainActor()
     }
 
-    func testReplacementOfTheRecordingInstanceIsAllowedOnce() {
+    @MainActor func testReplacementOfTheRecordingInstanceIsAllowedOnce() {
         let now = Date()
         RelaunchHandoff.record(pid: 4242, now: now, defaults: defaults)
         XCTAssertTrue(RelaunchHandoff.claim(otherPIDs: [4242], now: now.addingTimeInterval(2), defaults: defaults))
@@ -28,11 +28,11 @@ final class RelaunchHandoffTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: RelaunchHandoff.dateKey))
     }
 
-    func testOrdinaryDuplicateLaunchStillQuits() {
+    @MainActor func testOrdinaryDuplicateLaunchStillQuits() {
         XCTAssertFalse(RelaunchHandoff.claim(otherPIDs: [4242], defaults: defaults))
     }
 
-    func testHandoffFromAnotherInstanceDoesNotExcuseThisOne() {
+    @MainActor func testHandoffFromAnotherInstanceDoesNotExcuseThisOne() {
         let now = Date()
         RelaunchHandoff.record(pid: 1111, now: now, defaults: defaults)
         XCTAssertFalse(RelaunchHandoff.claim(otherPIDs: [4242], now: now, defaults: defaults))
@@ -40,7 +40,7 @@ final class RelaunchHandoffTests: XCTestCase {
         XCTAssertFalse(RelaunchHandoff.claim(otherPIDs: [1111, 4242], now: now, defaults: defaults))
     }
 
-    func testStaleOrFutureHandoffIsIgnored() {
+    @MainActor func testStaleOrFutureHandoffIsIgnored() {
         let now = Date()
         RelaunchHandoff.record(pid: 4242, now: now, defaults: defaults)
         XCTAssertFalse(RelaunchHandoff.claim(otherPIDs: [4242], now: now.addingTimeInterval(RelaunchHandoff.lifetime + 1), defaults: defaults))
@@ -48,13 +48,13 @@ final class RelaunchHandoffTests: XCTestCase {
         XCTAssertFalse(RelaunchHandoff.claim(otherPIDs: [4242], now: now.addingTimeInterval(-5), defaults: defaults))
     }
 
-    func testLaunchWithNoOtherInstanceClearsALeftoverRecord() {
+    @MainActor func testLaunchWithNoOtherInstanceClearsALeftoverRecord() {
         RelaunchHandoff.record(pid: 4242, defaults: defaults)
         XCTAssertFalse(RelaunchHandoff.claim(otherPIDs: [], defaults: defaults))
         XCTAssertNil(defaults.object(forKey: RelaunchHandoff.pidKey))
     }
 
-    func testHandoffKeysAreNotExportedWithSettings() {
+    @MainActor func testHandoffKeysAreNotExportedWithSettings() {
         XCTAssertTrue(SettingsPortability.excludedKeys.contains(RelaunchHandoff.pidKey))
         XCTAssertTrue(SettingsPortability.excludedKeys.contains(RelaunchHandoff.dateKey))
     }

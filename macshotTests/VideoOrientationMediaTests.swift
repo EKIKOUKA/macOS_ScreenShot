@@ -2,15 +2,15 @@ import AVFoundation
 import ImageIO
 import XCTest
 
-final class VideoOrientationMediaTests: XCTestCase {
-    private var directory: URL!
-    override func setUpWithError() throws {
+nonisolated final class VideoOrientationMediaTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
-    private func quadrants() throws -> CVPixelBuffer {
+    @MainActor private func quadrants() throws -> CVPixelBuffer {
         let pixels = try RecordingMediaFixture.pixels(width: 80, height: 48)
         let colors: [[UInt8]] = [[20, 30, 230], [20, 220, 30], [230, 40, 20], [30, 220, 230]] // BGRA
         CVPixelBufferLockBaseAddress(pixels, [])
@@ -26,7 +26,7 @@ final class VideoOrientationMediaTests: XCTestCase {
         return pixels
     }
 
-    private func source(_ asset: AVAsset, transform: CGAffineTransform) async throws -> AVAsset {
+    @MainActor private func source(_ asset: AVAsset, transform: CGAffineTransform) async throws -> AVAsset {
         let composition = AVMutableComposition()
         let original = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
         let track = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video,
@@ -41,14 +41,14 @@ final class VideoOrientationMediaTests: XCTestCase {
         return AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
     }
 
-    private func frame(_ asset: AVAsset, size: CGSize) throws -> CGImage {
+    @MainActor private func frame(_ asset: AVAsset, size: CGSize) throws -> CGImage {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = size
         return try generator.copyCGImage(at: CMTime(value: 1, timescale: 5), actualTime: nil)
     }
 
-    private func pixel(_ image: CGImage, x: CGFloat, y: CGFloat) throws -> [UInt8] {
+    @MainActor private func pixel(_ image: CGImage, x: CGFloat, y: CGFloat) throws -> [UInt8] {
         let crop = try XCTUnwrap(image.cropping(to: CGRect(x: CGFloat(image.width) * x,
             y: CGFloat(image.height) * y, width: 1, height: 1)))
         var result = [UInt8](repeating: 0, count: 4)
@@ -61,7 +61,7 @@ final class VideoOrientationMediaTests: XCTestCase {
         return result
     }
 
-    func testRotationsAndMirroringMatchAVFoundationInBothRenderersAfterScaling() async throws {
+    @MainActor func testRotationsAndMirroringMatchAVFoundationInBothRenderersAfterScaling() async throws {
         let pixels = try quadrants()
         let url = try await RecordingMediaFixture.mixedMovie(in: directory, size: CGSize(width: 80, height: 48),
                                                               pixelsForFrame: { _ in pixels })

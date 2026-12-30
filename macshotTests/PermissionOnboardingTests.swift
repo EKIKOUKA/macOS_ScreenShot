@@ -4,8 +4,8 @@ import XCTest
 /// After a signing change macOS asks existing users for Screen Recording
 /// again; they should see a reassuring "turn it back on" window, not a
 /// first-run welcome.
-final class PermissionOnboardingTests: XCTestCase {
-    func testReturningUserDetection() {
+nonisolated final class PermissionOnboardingTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testReturningUserDetection() {
         withDefaults(["SUHasLaunchedBefore": nil, "screenRecordingGrantedBefore": nil]) {
             XCTAssertFalse(PermissionOnboardingController.isReturningUser())
         }
@@ -18,7 +18,7 @@ final class PermissionOnboardingTests: XCTestCase {
         }
     }
 
-    func testReturningWindowFitsTheNoteAboveTheGuide() throws {
+    @MainActor func testReturningWindowFitsTheNoteAboveTheGuide() throws {
         for returning in [false, true] {
             let controller = PermissionOnboardingController(returningUser: returning)
             controller.window?.appearance = NSAppearance(named: .aqua)
@@ -69,7 +69,7 @@ final class PermissionOnboardingTests: XCTestCase {
         }
     }
 
-    func testResetCommandTargetsOnlyThisApp() {
+    @MainActor func testResetCommandTargetsOnlyThisApp() {
         XCTAssertEqual(PermissionOnboardingController.permissionResetCommand(bundleID: "com.sw33tlie.macshot.macshot"),
                        "tccutil reset All com.sw33tlie.macshot.macshot")
         XCTAssertEqual(PermissionOnboardingController.permissionResetCommand(bundleID: "com.sw33tlie.macshot.offline"),
@@ -82,7 +82,7 @@ final class PermissionOnboardingTests: XCTestCase {
                        "tccutil reset All com.sw33tlie.macshot.macshot")
     }
 
-    private func allSubviews(of view: NSView) -> [NSView] {
+    @MainActor private func allSubviews(of view: NSView) -> [NSView] {
         view.subviews + view.subviews.flatMap { allSubviews(of: $0) }
     }
 }

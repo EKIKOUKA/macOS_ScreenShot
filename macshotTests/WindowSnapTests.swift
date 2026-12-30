@@ -1,9 +1,8 @@
 import Cocoa
 import XCTest
 
-@MainActor
-final class WindowSnapTests: XCTestCase {
-    func testFrontmostFloatingWindowWinsWithoutSnappingToMenuOrOwnPanels() {
+nonisolated final class WindowSnapTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testFrontmostFloatingWindowWinsWithoutSnappingToMenuOrOwnPanels() {
         let floating = Int(CGWindowLevelForKey(.floatingWindow))
         let pid = Int(getpid())
         func window(_ id: Int, _ layer: Int, owner: Int = 1, alpha: Double = 1, side: CGFloat = 200) -> [String: Any] {
@@ -25,7 +24,7 @@ final class WindowSnapTests: XCTestCase {
         XCTAssertEqual(snapped(window(1, Int(CGWindowLevelForKey(.popUpMenuWindow)))), 2)
     }
 
-    func testFloatingWindowOnRearrangedDisplaysUsesDisplayLocalCoordinates() {
+    @MainActor func testFloatingWindowOnRearrangedDisplaysUsesDisplayLocalCoordinates() {
         let primary = NSRect(x: 0, y: 0, width: 1512, height: 982)
         let left = NSRect(x: -1280, y: 66, width: 1280, height: 720)
         let above = NSRect(x: 100, y: 982, width: 800, height: 600)

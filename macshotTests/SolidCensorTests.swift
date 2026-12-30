@@ -1,8 +1,8 @@
 import Cocoa
 import XCTest
 
-final class SolidCensorTests: XCTestCase {
-    func testSolidCensorDoesNotExposePixelsThroughTranslucentSwatch() throws {
+nonisolated final class SolidCensorTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testSolidCensorDoesNotExposePixelsThroughTranslucentSwatch() throws {
         let censor = Annotation(tool: .pixelate, startPoint: .zero, endPoint: NSPoint(x: 40, y: 40),
                                 color: NSColor.black.withAlphaComponent(0.2), strokeWidth: 2)
         censor.censorMode = .solid

@@ -3,14 +3,14 @@ import XCTest
 
 /// Moving and resizing the webcam bubble during a take is replayed by the
 /// editor (#425): the placement track, its file format and the bubble rect.
-final class CameraPlacementTrackTests: XCTestCase {
+nonisolated final class CameraPlacementTrackTests: MainActorTestCase, @unchecked Sendable {
     private typealias Sample = CameraPlacementTrack.Sample
 
-    private func sample(_ t: Double, _ x: Double, _ y: Double, _ s: Double = 0.2) -> Sample {
+    @MainActor private func sample(_ t: Double, _ x: Double, _ y: Double, _ s: Double = 0.2) -> Sample {
         Sample(time: t, centerX: x, centerY: y, size: s)
     }
 
-    func testNormalizesAScreenFrameToTopLeftRecordingSpace() throws {
+    @MainActor func testNormalizesAScreenFrameToTopLeftRecordingSpace() throws {
         let bounds = CGRect(x: 100, y: 200, width: 1000, height: 500)
         // Bottom-left corner slot of the recorded area, 100 pt bubble.
         let frame = CGRect(x: 112, y: 212, width: 100, height: 100)
@@ -21,7 +21,7 @@ final class CameraPlacementTrackTests: XCTestCase {
         XCTAssertNil(Sample.normalized(frame: frame, in: .zero, time: 0))
     }
 
-    func testInitSortsDeduplicatesClampsAndDropsInvalidSamples() {
+    @MainActor func testInitSortsDeduplicatesClampsAndDropsInvalidSamples() {
         let track = CameraPlacementTrack(samples: [
             sample(2, 0.5, 0.5),
             sample(1, 1.5, -0.2, 3),
@@ -35,7 +35,7 @@ final class CameraPlacementTrackTests: XCTestCase {
         XCTAssertEqual(track.samples[1].centerX, 0.7, "the later of equal times wins")
     }
 
-    func testHoldsBetweenSeparateMovesAndInterpolatesWithinADrag() throws {
+    @MainActor func testHoldsBetweenSeparateMovesAndInterpolatesWithinADrag() throws {
         let track = CameraPlacementTrack(samples: [
             sample(0, 0.9, 0.9),
             // A drag 10 s later: the bubble must not glide from t = 0.
@@ -52,7 +52,7 @@ final class CameraPlacementTrackTests: XCTestCase {
         XCTAssertNil(CameraPlacementTrack(samples: []).sample(at: 0))
     }
 
-    func testFileRoundTripsAndSalvagesDamagedEntries() throws {
+    @MainActor func testFileRoundTripsAndSalvagesDamagedEntries() throws {
         let track = CameraPlacementTrack(samples: [sample(0, 0.1, 0.2), sample(1, 0.3, 0.4)])
         let data = try XCTUnwrap(track.encoded())
         XCTAssertEqual(CameraPlacementTrack.decode(data), track)
@@ -65,7 +65,7 @@ final class CameraPlacementTrackTests: XCTestCase {
         XCTAssertNil(CameraPlacementTrack.decode(Data("[]".utf8)))
     }
 
-    func testCameraStyleDecodesOlderProjectsWithoutFollowing() throws {
+    @MainActor func testCameraStyleDecodesOlderProjectsWithoutFollowing() throws {
         let old = Data(#"{"show":true,"shape":"circle","size":0.3,"position":"topLeft"}"#.utf8)
         let style = try JSONDecoder().decode(VideoCameraStyle.self, from: old)
         XCTAssertFalse(style.followsRecording)
@@ -80,13 +80,13 @@ final class CameraPlacementTrackTests: XCTestCase {
     // MARK: Bubble rect
 
     /// 1000×500 recording drawn at 2x across a 2000×1000 canvas.
-    private let layout = VideoSceneLayout(contentSize: CGSize(width: 1000, height: 500),
+    @MainActor private let layout = VideoSceneLayout(contentSize: CGSize(width: 1000, height: 500),
                                           crop: CGRect(x: 0, y: 0, width: 1, height: 1),
                                           canvasSize: CGSize(width: 2000, height: 1000),
                                           videoRect: CGRect(x: 0, y: 0, width: 2000, height: 1000),
                                           cornerRadius: 0, drawsBackground: false)
 
-    func testFollowingStylePlacesTheBubbleWhereItWasRecorded() {
+    @MainActor func testFollowingStylePlacesTheBubbleWhereItWasRecorded() {
         var style = VideoCameraStyle()
         style.followsRecording = true
         style.shrinkOnZoom = false
@@ -101,7 +101,7 @@ final class CameraPlacementTrackTests: XCTestCase {
         XCTAssertEqual(corner, CGRect(x: 0, y: 900, width: 100, height: 100))
     }
 
-    func testFixedStyleIgnoresTheRecordedPlacement() {
+    @MainActor func testFixedStyleIgnoresTheRecordedPlacement() {
         var style = VideoCameraStyle()
         style.shrinkOnZoom = false
         let track = CameraPlacementTrack(samples: [sample(0, 0.5, 0.5)])
@@ -115,7 +115,7 @@ final class CameraPlacementTrackTests: XCTestCase {
         XCTAssertEqual(VideoSceneRenderer.webcamRect(style: style, placement: nil, layout: layout, zoom: 1, time: 0), none)
     }
 
-    func testFollowingBubbleShrinksAroundItsCenterDuringZooms() {
+    @MainActor func testFollowingBubbleShrinksAroundItsCenterDuringZooms() {
         var style = VideoCameraStyle()
         style.followsRecording = true
         let track = CameraPlacementTrack(samples: [sample(0, 0.5, 0.5)])

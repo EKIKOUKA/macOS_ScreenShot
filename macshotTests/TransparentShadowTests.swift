@@ -4,9 +4,9 @@ import XCTest
 /// Beautify can leave its padding clear. The shadow is the one beautify already
 /// draws, and the canvas stays image + padding — the radius slider does not
 /// grow the output.
-final class TransparentShadowTests: XCTestCase {
+nonisolated final class TransparentShadowTests: MainActorTestCase, @unchecked Sendable {
 
-    func testNoBackgroundKeepsTheShadowInsideThePadding() {
+    @MainActor func testNoBackgroundKeepsTheShadowInsideThePadding() {
         let width = 40
         let height = 30
         let padding: CGFloat = 24
@@ -43,7 +43,7 @@ final class TransparentShadowTests: XCTestCase {
         XCTAssertEqual(wider.size, result.size, "raising the radius must not grow the canvas")
     }
 
-    func testATransparentCornerStillShapesTheShadow() {
+    @MainActor func testATransparentCornerStillShapesTheShadow() {
         let image = ImageProbe.makeImage(width: 40, height: 40) { context in
             context.setFillColor(CGColor(srgbRed: 0.1, green: 0.4, blue: 0.9, alpha: 1))
             context.fill(CGRect(x: 10, y: 0, width: 30, height: 40))
@@ -67,7 +67,7 @@ final class TransparentShadowTests: XCTestCase {
         XCTAssertEqual(body?.alphaComponent ?? 0, 1, accuracy: 0.02)
     }
 
-    func testBeautifyStillPaintsAnOpaqueBackground() {
+    @MainActor func testBeautifyStillPaintsAnOpaqueBackground() {
         let image = ImageProbe.solidImage(width: 20, height: 16)
         var config = BeautifyConfig()
         config.mode = .rounded
@@ -81,7 +81,7 @@ final class TransparentShadowTests: XCTestCase {
                        "beautify's shadow is composited onto its background")
     }
 
-    func testJPEGMatsTheShadowOntoWhite() throws {
+    @MainActor func testJPEGMatsTheShadowOntoWhite() throws {
         guard ImageEncoder.isFormatAvailable(.jpeg) else { return }
         let image = ImageProbe.solidImage(width: 24, height: 18)
         var config = BeautifyConfig()

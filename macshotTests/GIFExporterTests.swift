@@ -2,15 +2,15 @@ import AVFoundation
 import ImageIO
 import XCTest
 
-final class GIFExporterTests: XCTestCase {
-    private var directory: URL!
-    override func setUpWithError() throws {
+nonisolated final class GIFExporterTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
-    func testRecordingHotkeyConverterUsesPointSizeAndPreservesDuration() async throws {
+    @MainActor func testRecordingHotkeyConverterUsesPointSizeAndPreservesDuration() async throws {
         let movie = try await RecordingMediaFixture.mixedMovie(in: directory,
             size: CGSize(width: 128, height: 64), frameCount: 60)
         let output = directory.appendingPathComponent("hotkey.gif")
@@ -22,7 +22,7 @@ final class GIFExporterTests: XCTestCase {
         XCTAssertEqual(result.loopCount, 0)
     }
 
-    private func request(_ built: VideoCompositionBuilder.Result, fps: Int = 30, custom: Bool = false,
+    @MainActor private func request(_ built: VideoCompositionBuilder.Result, fps: Int = 30, custom: Bool = false,
                          censors: [VideoCensorSnapshot] = [], output: URL? = nil) throws -> GIFExporter.Request {
         let size = CGSize(width: 64, height: 64)
         let cadence = CMTime(value: 1, timescale: CMTimeScale(fps))
@@ -44,7 +44,7 @@ final class GIFExporterTests: XCTestCase {
             outputURL: output ?? directory.appendingPathComponent(UUID().uuidString + ".gif"), sourceLease: nil)
     }
 
-    func testCutsSpeedAndFreezeAreAppliedWithAndWithoutCustomEffects() async throws {
+    @MainActor func testCutsSpeedAndFreezeAreAppliedWithAndWithoutCustomEffects() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory, pixelsForFrame: { index in
             try GIFTestMedia.pixels(color: index < 15 ? 0 : (index < 30 ? 1 : 2), width: 64, height: 64)
         })
@@ -86,7 +86,7 @@ final class GIFExporterTests: XCTestCase {
         }
     }
 
-    func testSparseVariableRateSourceKeepsDurationAndFinalStaticTail() async throws {
+    @MainActor func testSparseVariableRateSourceKeepsDurationAndFinalStaticTail() async throws {
         let url = directory.appendingPathComponent("sparse.mp4")
         let queue = DispatchQueue(label: "GIFExporterTests.writer")
         let writer = try MP4WriterSession.make(queue: queue, url: url, width: 64, height: 64, fps: 30,
@@ -114,7 +114,7 @@ final class GIFExporterTests: XCTestCase {
         XCTAssertLessThan(result.delays.count, 10, "A static tail should not store hundreds of identical frames")
     }
 
-    func testTrimmedFractionalCadenceStartsWithTheCorrectSourceFrame() async throws {
+    @MainActor func testTrimmedFractionalCadenceStartsWithTheCorrectSourceFrame() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory, pixelsForFrame: { index in
             let pixels = try RecordingMediaFixture.pixels()
             CVPixelBufferLockBaseAddress(pixels, [])
@@ -152,7 +152,7 @@ final class GIFExporterTests: XCTestCase {
         XCTAssertEqual(try GIFTestMedia.decode(request.outputURL).delays.reduce(0, +), 1, accuracy: 0.001)
     }
 
-    func testSolidCensorSnapshotCoversItsFirstAndLastFrames() async throws {
+    @MainActor func testSolidCensorSnapshotCoversItsFirstAndLastFrames() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let built = try VideoCompositionBuilder.build(asset: AVAsset(url: source),
             pieces: [.init(kind: .normal, srcStart: 0, srcEnd: 2, compositionDuration: 2)], includeAudio: false)
@@ -180,7 +180,7 @@ final class GIFExporterTests: XCTestCase {
         XCTAssertEqual(time, 2, accuracy: 0.01)
     }
 
-    func testCancellationBeforeAndDuringExportPreservesOriginalDestination() async throws {
+    @MainActor func testCancellationBeforeAndDuringExportPreservesOriginalDestination() async throws {
         let source = try await RecordingMediaFixture.mixedMovie(in: directory)
         let built = try VideoCompositionBuilder.build(asset: AVAsset(url: source),
             pieces: [.init(kind: .normal, srcStart: 0, srcEnd: 2, compositionDuration: 2)], includeAudio: false)

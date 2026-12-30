@@ -6,37 +6,37 @@ import XCTest
 /// bottom-left of the whole desktop; SCStream measures from the top-left of one
 /// display. Getting that wrong records the wrong part of the screen — and on a
 /// second display, often nothing at all.
-final class RecordingCropRectTests: XCTestCase {
+nonisolated final class RecordingCropRectTests: MainActorTestCase, @unchecked Sendable {
 
     /// A typical primary display: 1920x1080 at the origin.
-    private let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+    @MainActor private let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 
-    func testARegionIsFlippedToTopLeftOrigin() {
+    @MainActor func testARegionIsFlippedToTopLeftOrigin() {
         // 200pt tall region whose top edge sits 100pt below the top of the screen.
         let selection = NSRect(x: 50, y: 780, width: 400, height: 200)
         let crop = RecordingEngine.cropRect(for: selection, displayBounds: primary)
         XCTAssertEqual(crop, CGRect(x: 50, y: 100, width: 400, height: 200))
     }
 
-    func testARegionAtTheBottomOfTheScreenMapsToTheBottomOfTheCrop() {
+    @MainActor func testARegionAtTheBottomOfTheScreenMapsToTheBottomOfTheCrop() {
         let selection = NSRect(x: 0, y: 0, width: 100, height: 100)
         let crop = RecordingEngine.cropRect(for: selection, displayBounds: primary)
         XCTAssertEqual(crop.origin.y, 980, "the bottom of the desktop is the bottom of the frame")
     }
 
-    func testARegionAtTheTopOfTheScreenMapsToTheOrigin() {
+    @MainActor func testARegionAtTheTopOfTheScreenMapsToTheOrigin() {
         let selection = NSRect(x: 0, y: 980, width: 100, height: 100)
         let crop = RecordingEngine.cropRect(for: selection, displayBounds: primary)
         XCTAssertEqual(crop.origin, CGPoint(x: 0, y: 0))
     }
 
-    func testFullScreenSelectionCoversTheWholeDisplay() {
+    @MainActor func testFullScreenSelectionCoversTheWholeDisplay() {
         let crop = RecordingEngine.cropRect(for: NSRect(x: 0, y: 0, width: 1920, height: 1080),
                                             displayBounds: primary)
         XCTAssertEqual(crop, CGRect(x: 0, y: 0, width: 1920, height: 1080))
     }
 
-    func testASecondDisplayToTheRightIsMadeDisplayLocal() {
+    @MainActor func testASecondDisplayToTheRightIsMadeDisplayLocal() {
         // Second display placed to the right of the primary.
         let secondary = CGRect(x: 1920, y: 0, width: 2560, height: 1440)
         let selection = NSRect(x: 2020, y: 1240, width: 300, height: 200)
@@ -45,7 +45,7 @@ final class RecordingCropRectTests: XCTestCase {
                        "coordinates must be relative to the display being recorded")
     }
 
-    func testADisplayToTheLeftOfThePrimaryHasANegativeOrigin() {
+    @MainActor func testADisplayToTheLeftOfThePrimaryHasANegativeOrigin() {
         // macOS gives a display placed left of the primary a negative x.
         let leftDisplay = CGRect(x: -1440, y: 0, width: 1440, height: 900)
         let selection = NSRect(x: -1400, y: 800, width: 200, height: 100)
@@ -54,14 +54,14 @@ final class RecordingCropRectTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(crop.origin.x, 0, "a display-local crop can't start at a negative offset")
     }
 
-    func testADisplayAboveThePrimaryIsHandled() {
+    @MainActor func testADisplayAboveThePrimaryIsHandled() {
         let aboveDisplay = CGRect(x: 0, y: 1080, width: 1920, height: 1080)
         let selection = NSRect(x: 10, y: 2000, width: 100, height: 100)
         let crop = RecordingEngine.cropRect(for: selection, displayBounds: aboveDisplay)
         XCTAssertEqual(crop, CGRect(x: 10, y: 60, width: 100, height: 100))
     }
 
-    func testTheSelectionSizeIsNeverChanged() {
+    @MainActor func testTheSelectionSizeIsNeverChanged() {
         for bounds in [primary,
                        CGRect(x: 1920, y: 0, width: 2560, height: 1440),
                        CGRect(x: -1440, y: -200, width: 1440, height: 900)] {
@@ -71,7 +71,7 @@ final class RecordingCropRectTests: XCTestCase {
         }
     }
 
-    func testFlippingTwiceReturnsTheOriginalRect() {
+    @MainActor func testFlippingTwiceReturnsTheOriginalRect() {
         // Flipping is its own inverse, which is the property that keeps the
         // recorded region aligned with what the overlay showed.
         let bounds = CGRect(x: 100, y: 50, width: 1000, height: 800)
@@ -87,27 +87,27 @@ final class RecordingCropRectTests: XCTestCase {
 
 /// Encoder settings decide file size and whether the file is even valid —
 /// H.264 and HEVC both reject odd dimensions.
-final class VideoEncodingSettingsTests: XCTestCase {
+nonisolated final class VideoEncodingSettingsTests: MainActorTestCase, @unchecked Sendable {
 
-    private let qualities: [VideoQuality] = [.low, .medium, .high]
+    @MainActor private let qualities: [VideoQuality] = [.low, .medium, .high]
 
-    func testDimensionsAreForcedEven() {
+    @MainActor func testDimensionsAreForcedEven() {
         XCTAssertEqual(VideoEncodingSettings.evenDimensions(width: 1921, height: 1081) == (1920, 1080), true)
         XCTAssertEqual(VideoEncodingSettings.evenDimensions(width: 101, height: 99) == (100, 98), true)
     }
 
-    func testEvenDimensionsNeverCollapseToZero() {
+    @MainActor func testEvenDimensionsNeverCollapseToZero() {
         // A zero-size frame can't be encoded at all.
         XCTAssertEqual(VideoEncodingSettings.evenDimensions(width: 0, height: 0) == (2, 2), true)
         XCTAssertEqual(VideoEncodingSettings.evenDimensions(width: 1, height: 1) == (2, 2), true)
         XCTAssertEqual(VideoEncodingSettings.evenDimensions(width: -50, height: -50) == (2, 2), true)
     }
 
-    func testFractionalSizesAreRoundedBeforeBeingMadeEven() {
+    @MainActor func testFractionalSizesAreRoundedBeforeBeingMadeEven() {
         XCTAssertEqual(VideoEncodingSettings.evenDimensions(width: 100.6, height: 50.4) == (100, 50), true)
     }
 
-    func testDegenerateInputsFallBackToTheQualityFloor() {
+    @MainActor func testDegenerateInputsFallBackToTheQualityFloor() {
         for quality in qualities {
             for (width, height, fps) in [(0, 1080, 30), (1920, 0, 30), (1920, 1080, 0), (-4, -4, -4)] {
                 XCTAssertEqual(
@@ -119,7 +119,7 @@ final class VideoEncodingSettingsTests: XCTestCase {
         }
     }
 
-    func testBitrateStaysInsideTheQualityRange() {
+    @MainActor func testBitrateStaysInsideTheQualityRange() {
         for quality in qualities {
             for codec in [VideoCodec.h264, .hevc] {
                 for (width, height, fps) in [(64, 64, 15), (1920, 1080, 30), (3840, 2160, 60), (7680, 4320, 120)] {
@@ -132,7 +132,7 @@ final class VideoEncodingSettingsTests: XCTestCase {
         }
     }
 
-    func testBiggerFramesAndHigherFrameRatesCostMoreBits() {
+    @MainActor func testBiggerFramesAndHigherFrameRatesCostMoreBits() {
         let small = VideoEncodingSettings.bitrate(width: 640, height: 480, fps: 30, codec: .h264, quality: .high)
         let large = VideoEncodingSettings.bitrate(width: 1920, height: 1080, fps: 30, codec: .h264, quality: .high)
         XCTAssertGreaterThan(large, small)
@@ -142,7 +142,7 @@ final class VideoEncodingSettingsTests: XCTestCase {
         XCTAssertGreaterThan(fast, slow)
     }
 
-    func testTheOutputSettingsAreComplete() {
+    @MainActor func testTheOutputSettingsAreComplete() {
         let settings = VideoEncodingSettings.outputSettings(
             width: 1280, height: 720, fps: 30, codec: .h264, quality: .high)
         XCTAssertEqual(settings[AVVideoWidthKey] as? Int, 1280)
@@ -155,7 +155,7 @@ final class VideoEncodingSettingsTests: XCTestCase {
                        "B-frames add latency for little gain on screen content")
     }
 
-    func testKeyframeIntervalIsNeverZero() {
+    @MainActor func testKeyframeIntervalIsNeverZero() {
         // A zero interval makes the encoder emit no keyframes, which breaks seeking.
         for fps in [0, 1, 30, 120] {
             let settings = VideoEncodingSettings.outputSettings(
@@ -166,7 +166,7 @@ final class VideoEncodingSettingsTests: XCTestCase {
         }
     }
 
-    func testMP4AlwaysUsesH264ForCompatibility() {
+    @MainActor func testMP4AlwaysUsesH264ForCompatibility() {
         XCTAssertEqual(VideoEncodingSettings.preferredCodec(for: .mp4), .h264,
                        "an MP4 with HEVC won't play everywhere")
     }

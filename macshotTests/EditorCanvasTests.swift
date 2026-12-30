@@ -6,10 +6,9 @@ import XCTest
 /// the screen. CLAUDE.md calls these rules critical because getting them wrong
 /// puts annotations somewhere other than where the user drew them — and the
 /// damage only shows up in the exported image.
-@MainActor
-final class EditorCanvasTests: XCTestCase {
+nonisolated final class EditorCanvasTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeEditor(width: CGFloat = 300, height: CGFloat = 200) -> EditorView {
+    @MainActor private func makeEditor(width: CGFloat = 300, height: CGFloat = 200) -> EditorView {
         let view = EditorView()
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         view.screenshotImage = ImageProbe.quadrantImage(width: Int(width), height: Int(height))
@@ -19,19 +18,19 @@ final class EditorCanvasTests: XCTestCase {
 
     // MARK: - Mode
 
-    func testTheEditorKnowsItIsTheEditor() {
+    @MainActor func testTheEditorKnowsItIsTheEditor() {
         let editor = makeEditor()
         XCTAssertTrue(editor.isEditorMode)
         XCTAssertTrue(editor.isInsideScrollView, "the editor lets NSScrollView own zoom and pan")
     }
 
-    func testTheOverlayIsNotInEditorMode() {
+    @MainActor func testTheOverlayIsNotInEditorMode() {
         let overlay = OverlayView()
         XCTAssertFalse(overlay.isEditorMode)
         XCTAssertFalse(overlay.isInsideScrollView)
     }
 
-    func testCropShortcutTogglesInTheEditorAndKeepsTheOverlayBinding() {
+    @MainActor func testCropShortcutTogglesInTheEditorAndKeepsTheOverlayBinding() {
         withDefaults(["overlayToolShortcuts": nil, "rememberLastTool": false]) {
             let editor = makeEditor()
             let overlay = OverlayView(frame: editor.bounds)
@@ -61,7 +60,7 @@ final class EditorCanvasTests: XCTestCase {
         }
     }
 
-    func testSpaceCanBeAssignedToCropInTheEditor() {
+    @MainActor func testSpaceCanBeAssignedToCropInTheEditor() {
         withDefaults(["overlayToolShortcuts": nil, "rememberLastTool": false]) {
             ToolShortcutManager.setKey(" ", for: .crop)
             defer { ToolShortcutManager.setKey("", for: .crop) }
@@ -78,7 +77,7 @@ final class EditorCanvasTests: XCTestCase {
 
     // MARK: - Coordinate rules
 
-    func testCaptureDrawRectFollowsTheSelectionNotTheViewBounds() {
+    @MainActor func testCaptureDrawRectFollowsTheSelectionNotTheViewBounds() {
         let editor = makeEditor(width: 300, height: 200)
         editor.applySelection(NSRect(x: 0, y: 0, width: 180, height: 120))
         XCTAssertEqual(editor.captureDrawRect, NSRect(x: 0, y: 0, width: 180, height: 120),
@@ -86,7 +85,7 @@ final class EditorCanvasTests: XCTestCase {
         XCTAssertNotEqual(editor.captureDrawRect, editor.bounds)
     }
 
-    func testCoordinateTransformsAreIdentityInsideAScrollView() {
+    @MainActor func testCoordinateTransformsAreIdentityInsideAScrollView() {
         // NSScrollView already applies zoom and pan, so the view must not
         // apply them a second time.
         let editor = makeEditor()
@@ -100,7 +99,7 @@ final class EditorCanvasTests: XCTestCase {
         }
     }
 
-    func testCompositedImageIsTheSizeOfTheCaptureNotTheView() throws {
+    @MainActor func testCompositedImageIsTheSizeOfTheCaptureNotTheView() throws {
         let editor = makeEditor(width: 400, height: 300)
         editor.applySelection(NSRect(x: 0, y: 0, width: 220, height: 140))
         editor.annotations = [Annotation(tool: .rectangle, startPoint: NSPoint(x: 10, y: 10),
@@ -112,7 +111,7 @@ final class EditorCanvasTests: XCTestCase {
                        "the export is the size of the capture, not of the scrollable view")
     }
 
-    func testAnUnannotatedCaptureIsReturnedUntouched() throws {
+    @MainActor func testAnUnannotatedCaptureIsReturnedUntouched() throws {
         // Re-encoding a capture nobody drew on would cost quality for nothing.
         let editor = makeEditor(width: 320, height: 240)
         let image = try XCTUnwrap(editor.compositedImage())
@@ -121,7 +120,7 @@ final class EditorCanvasTests: XCTestCase {
 
     // MARK: - Annotations behave the same as in the overlay
 
-    func testAnAnnotationLandsAtTheSameCanvasPointInBothModes() throws {
+    @MainActor func testAnAnnotationLandsAtTheSameCanvasPointInBothModes() throws {
         let overlay = OverlayView()
         overlay.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         overlay.screenshotImage = ImageProbe.quadrantImage(width: 300, height: 200)
@@ -149,7 +148,7 @@ final class EditorCanvasTests: XCTestCase {
         XCTAssertEqual(overlayPixel?.blueComponent ?? -1, editorPixel?.blueComponent ?? -2, accuracy: 0.02)
     }
 
-    func testUndoWorksTheSameInTheEditor() {
+    @MainActor func testUndoWorksTheSameInTheEditor() {
         let editor = makeEditor()
         let ann = Annotation(tool: .arrow, startPoint: .zero, endPoint: NSPoint(x: 50, y: 50),
                              color: .red, strokeWidth: 3)
@@ -162,7 +161,7 @@ final class EditorCanvasTests: XCTestCase {
         XCTAssertEqual(editor.annotations.count, 1)
     }
 
-    func testEveryToolRendersInTheEditorToo() throws {
+    @MainActor func testEveryToolRendersInTheEditorToo() throws {
         let editor = makeEditor(width: 200, height: 150)
         for tool in AnnotationTool.allCases {
             let ann = Annotation(tool: tool, startPoint: NSPoint(x: 20, y: 20),
@@ -176,7 +175,7 @@ final class EditorCanvasTests: XCTestCase {
         }
     }
 
-    func testResizingTheSelectionChangesTheCaptureRect() {
+    @MainActor func testResizingTheSelectionChangesTheCaptureRect() {
         let editor = makeEditor(width: 400, height: 400)
         editor.annotations = [Annotation(tool: .ellipse, startPoint: NSPoint(x: 5, y: 5),
                                          endPoint: NSPoint(x: 50, y: 30), color: .blue, strokeWidth: 2)]

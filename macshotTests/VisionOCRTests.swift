@@ -3,12 +3,12 @@ import CoreText
 import Vision
 import XCTest
 
-final class VisionOCRTests: XCTestCase {
-    private func line(_ text: String) -> OCRTextObservation {
+nonisolated final class VisionOCRTests: MainActorTestCase, @unchecked Sendable {
+    private static func line(_ text: String) -> OCRTextObservation {
         OCRTextObservation(text: text, boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.8, height: 0.3))
     }
 
-    private func image(_ text: String) -> CGImage {
+    @MainActor private func image(_ text: String) -> CGImage {
         let context = CGContext(data: nil, width: 800, height: 160, bitsPerComponent: 8,
             bytesPerRow: 800 * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -23,7 +23,7 @@ final class VisionOCRTests: XCTestCase {
     }
 
     // Exercise the full production path from a cold process, including deadlines.
-    func testRepeatedRecognitionAndSubstringGeometry() {
+    @MainActor func testRepeatedRecognitionAndSubstringGeometry() {
         let image = image("Contact hello@example.com today")
         for attempt in 1...6 {
             let done = expectation(description: "OCR attempt \(attempt)")
@@ -50,7 +50,7 @@ final class VisionOCRTests: XCTestCase {
     }
 
     // A fast fallback must not mask the legacy first-succeeds-then-fails bug.
-    func testRepeatedRequestsThroughAccurateAPI() {
+    @MainActor func testRepeatedRequestsThroughAccurateAPI() {
         let image = image("Accurate recognition")
         for attempt in 1...6 {
             let done = expectation(description: "primary accurate request \(attempt)")
@@ -69,7 +69,7 @@ final class VisionOCRTests: XCTestCase {
         }
     }
 
-    func testTextRecognitionPreservesCyrillic() throws {
+    @MainActor func testTextRecognitionPreservesCyrillic() throws {
         guard #available(macOS 15.0, *) else { throw XCTSkip("Modern Vision language support") }
         let done = expectation(description: "Cyrillic OCR")
         _ = VisionOCR.startTextRecognition(cgImage: image("Привет мир"), recognitionLevel: .accurate) { result in
@@ -86,16 +86,16 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [done], timeout: 60)
     }
 
-    func testEmptyAccurateResultRetriesFast() {
+    @MainActor func testEmptyAccurateResultRetriesFast() {
         assertRetry(for: .success([]))
-        assertRetry(for: .success([line(" \n ")]))
+        assertRetry(for: .success([Self.line(" \n ")]))
     }
 
-    func testAccurateErrorRetriesFast() {
+    @MainActor func testAccurateErrorRetriesFast() {
         assertRetry(for: .failure(NSError(domain: "E5RT", code: 13)))
     }
 
-    func testRecognitionLanguagesPutTheUsersScriptBeforeEnglish() {
+    @MainActor func testRecognitionLanguagesPutTheUsersScriptBeforeEnglish() {
         let supported = ["en-US", "fr-FR", "zh-Hans", "zh-Hant", "yue-Hant", "ja-JP", "pt-BR", "nb-NO", "vi-VT"]
         let languages = { VisionOCR.recognitionLanguages(preferred: $0, supported: supported) }
         XCTAssertEqual(languages(["zh-Hans-CN", "en-GB"]), ["zh-Hans", "en-US"])
@@ -114,7 +114,7 @@ final class VisionOCRTests: XCTestCase {
 
     // #462: a line mixing Chinese and English came back as "42 Privacy & Security"
     // or "#*#I Screen Recording EA" while only English was listed.
-    func testMixedChineseAndEnglishLineKeepsTheChinese() throws {
+    @MainActor func testMixedChineseAndEnglishLineKeepsTheChinese() throws {
         guard #available(macOS 13.0, *) else { throw XCTSkip("Language list needs macOS 13") }
         let done = expectation(description: "Chinese OCR")
         _ = VisionOCR.startTextRecognition(cgImage: image("隐私与安全性 Privacy & Security"),
@@ -132,12 +132,12 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [done], timeout: 60)
     }
 
-    private func assertRetry(for firstResult: Result<[OCRTextObservation], Error>) {
+    @MainActor private func assertRetry(for firstResult: Result<[OCRTextObservation], Error>) {
         let done = expectation(description: "fast recovery")
         var levels: [VNRequestTextRecognitionLevel] = []
         OCRRecognitionSession(timeout: 1, startAttempt: { level, callback in
             levels.append(level)
-            callback(level == .accurate ? firstResult : .success([self.line("Recovered")]))
+            callback(level == .accurate ? firstResult : .success([Self.line("Recovered")]))
             return {}
         }, completion: { observations, error in
             XCTAssertNil(error)
@@ -148,11 +148,11 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [done], timeout: 2)
     }
 
-    func testAccurateSuccessDoesNotRetry() {
+    @MainActor func testAccurateSuccessDoesNotRetry() {
         let done = expectation(description: "accurate success")
         OCRRecognitionSession(timeout: 1, startAttempt: { level, callback in
             XCTAssertEqual(level, .accurate)
-            callback(.success([self.line("Recognized")]))
+            callback(.success([Self.line("Recognized")]))
             return {}
         }, completion: { lines, error in
             XCTAssertNil(error)
@@ -162,7 +162,7 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [done], timeout: 2)
     }
 
-    func testTimedOutAttemptIsCancelledAndLateDuplicateResultsAreIgnored() {
+    @MainActor func testTimedOutAttemptIsCancelledAndLateDuplicateResultsAreIgnored() {
         let done = expectation(description: "fast result delivered once")
         done.assertForOverFulfill = true
         let late = expectation(description: "late primary results delivered")
@@ -170,14 +170,14 @@ final class VisionOCRTests: XCTestCase {
         OCRRecognitionSession(timeout: 0.03, startAttempt: { level, callback in
             if level == .accurate {
                 DispatchQueue.global().asyncAfter(deadline: .now() + 0.12) {
-                    callback(.success([self.line("Obsolete")]))
+                    callback(.success([Self.line("Obsolete")]))
                     callback(.failure(NSError(domain: "E5RT", code: 13)))
                     late.fulfill()
                 }
                 return { cancelled.fulfill() }
             }
-            callback(.success([self.line("Fast")]))
-            callback(.success([self.line("Duplicate")]))
+            callback(.success([Self.line("Fast")]))
+            callback(.success([Self.line("Duplicate")]))
             return {}
         }, completion: { lines, error in
             XCTAssertNil(error)
@@ -191,7 +191,7 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [drained], timeout: 1)
     }
 
-    func testBothStalledAttemptsFinishWithTimeout() {
+    @MainActor func testBothStalledAttemptsFinishWithTimeout() {
         let done = expectation(description: "bounded failure")
         let cancelled = expectation(description: "both cancelled")
         cancelled.expectedFulfillmentCount = 2
@@ -207,7 +207,7 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [done, cancelled], timeout: 2)
     }
 
-    func testFastEmptyResultDoesNotLoop() {
+    @MainActor func testFastEmptyResultDoesNotLoop() {
         let done = expectation(description: "blank image")
         var attempts = 0
         OCRRecognitionSession(timeout: 1, startAttempt: { _, callback in
@@ -223,7 +223,7 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [done], timeout: 2)
     }
 
-    func testFastFailureIsReportedAfterOneRetry() {
+    @MainActor func testFastFailureIsReportedAfterOneRetry() {
         let done = expectation(description: "final failure")
         let failure = NSError(domain: "E5RT", code: 13)
         var attempts = 0
@@ -240,7 +240,7 @@ final class VisionOCRTests: XCTestCase {
         wait(for: [done], timeout: 2)
     }
 
-    func testFastRecognitionWorksAndQRPayloadFallbackRemains() {
+    @MainActor func testFastRecognitionWorksAndQRPayloadFallbackRemains() {
         let done = expectation(description: "fast OCR")
         _ = VisionOCR.startTextRecognition(cgImage: image("Hello World"), recognitionLevel: .fast) { result in
             switch result {

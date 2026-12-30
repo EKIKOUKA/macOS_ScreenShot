@@ -2,17 +2,17 @@ import AVFoundation
 import CoreImage
 import XCTest
 
-final class VideoStudioMediaTests: XCTestCase {
-    private var directory: URL!
+nonisolated final class VideoStudioMediaTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private var directory: URL!
 
-    override func setUpWithError() throws {
+    @MainActor override func setUpWithErrorOnMainActor() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: directory) }
+    @MainActor override func tearDownWithErrorOnMainActor() throws { try? FileManager.default.removeItem(at: directory) }
 
-    private func videoSample(_ pixels: CVPixelBuffer, at time: CMTime) throws -> CMSampleBuffer {
+    @MainActor private func videoSample(_ pixels: CVPixelBuffer, at time: CMTime) throws -> CMSampleBuffer {
         var format: CMVideoFormatDescription?
         XCTAssertEqual(CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixels,
                                                                     formatDescriptionOut: &format), noErr)
@@ -24,7 +24,7 @@ final class VideoStudioMediaTests: XCTestCase {
         return try XCTUnwrap(sample)
     }
 
-    private func presentationTimes(_ url: URL) throws -> [Double] {
+    @MainActor private func presentationTimes(_ url: URL) throws -> [Double] {
         let asset = AVURLAsset(url: url)
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(asset.tracks(withMediaType: .video).first),
@@ -38,7 +38,7 @@ final class VideoStudioMediaTests: XCTestCase {
         return times.sorted()
     }
 
-    func testWriterReportsTheFirstFramesHostTime() async throws {
+    @MainActor func testWriterReportsTheFirstFramesHostTime() async throws {
         let queue = DispatchQueue(label: "test.writer")
         let started = Locked<CMTime?>(nil)
         let writer = try MP4WriterSession.make(queue: queue, url: directory.appendingPathComponent("a.mp4"),
@@ -54,7 +54,7 @@ final class VideoStudioMediaTests: XCTestCase {
         XCTAssertEqual(started.value?.seconds ?? 0, 100, accuracy: 0.0001)
     }
 
-    func testCameraRecorderAlignsToTheScreenAndRemovesPauses() async throws {
+    @MainActor func testCameraRecorderAlignsToTheScreenAndRemovesPauses() async throws {
         let recorder = VideoCameraRecorder()
         recorder.open(directory: directory)
         recorder.markStart(hostTime: 100)
@@ -89,7 +89,7 @@ final class VideoStudioMediaTests: XCTestCase {
         XCTAssertEqual(VideoCameraRecorder.mediaTime(host: 99, anchor: 100, pausedTotal: 0), nil)
     }
 
-    func testCameraRecorderWritesBubbleMovesOnTheMediaClock() async throws {
+    @MainActor func testCameraRecorderWritesBubbleMovesOnTheMediaClock() async throws {
         let bounds = CGRect(x: 0, y: 0, width: 1000, height: 500)
         let recorder = VideoCameraRecorder()
         recorder.open(directory: directory)
@@ -125,7 +125,7 @@ final class VideoStudioMediaTests: XCTestCase {
         XCTAssertEqual(track.samples[2].size, 0.4, accuracy: 1e-6)
     }
 
-    func testCameraWithoutFramesLeavesNoFile() async {
+    @MainActor func testCameraWithoutFramesLeavesNoFile() async {
         let recorder = VideoCameraRecorder()
         recorder.open(directory: directory)
         recorder.markStart(hostTime: 1)
@@ -133,7 +133,7 @@ final class VideoStudioMediaTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(VideoCameraRecorder.filename).path))
     }
 
-    func testCameraTrackFollowsCutsAndSpeed() async throws {
+    @MainActor func testCameraTrackFollowsCutsAndSpeed() async throws {
         let screen = AVURLAsset(url: try await RecordingMediaFixture.mixedMovie(in: directory))
         let camera = AVURLAsset(url: try await RecordingMediaFixture.mixedMovie(in: directory, size: CGSize(width: 48, height: 48)))
         let kept = VideoCuts.keptRanges(trimStart: 0, trimEnd: 2, cuts: [VideoCutSegment(startTime: 0.5, endTime: 1)])
@@ -150,7 +150,7 @@ final class VideoStudioMediaTests: XCTestCase {
         }
     }
 
-    func testFreezeHoldsASingleCameraFrame() async throws {
+    @MainActor func testFreezeHoldsASingleCameraFrame() async throws {
         let screen = AVURLAsset(url: try await RecordingMediaFixture.mixedMovie(in: directory))
         let camera = AVURLAsset(url: try await RecordingMediaFixture.mixedMovie(in: directory, size: CGSize(width: 48, height: 48)))
         let pieces = VideoSpeeds.pieces(keptRanges: [(0, 2)], speeds: [],
@@ -164,7 +164,7 @@ final class VideoStudioMediaTests: XCTestCase {
         XCTAssertEqual(hold.timeMapping.target.duration.seconds, 1, accuracy: 0.002)
     }
 
-    func testFramedSceneExportsCanvasWithBackgroundAndRecording() async throws {
+    @MainActor func testFramedSceneExportsCanvasWithBackgroundAndRecording() async throws {
         let source = AVURLAsset(url: try await RecordingMediaFixture.mixedMovie(in: directory, size: CGSize(width: 160, height: 96)))
         let track = try XCTUnwrap(source.tracks(withMediaType: .video).first)
         var frame = VideoFrameStyle()

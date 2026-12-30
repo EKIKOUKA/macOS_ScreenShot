@@ -1,9 +1,8 @@
 import Cocoa
 import XCTest
 
-@MainActor
-final class OpenEditorAfterSelectionTests: XCTestCase {
-    private func dragSelection(openEditor: Bool, configure: (OverlayView) -> Void = { _ in }) -> (OverlayView, SelectionDelegate) {
+nonisolated final class OpenEditorAfterSelectionTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func dragSelection(openEditor: Bool, configure: (OverlayView) -> Void = { _ in }) -> (OverlayView, SelectionDelegate) {
         var result: (OverlayView, SelectionDelegate)!
         withDefaults(["openEditorAfterSelection": openEditor]) {
             let view = OverlayView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
@@ -18,28 +17,28 @@ final class OpenEditorAfterSelectionTests: XCTestCase {
         return result
     }
 
-    private static func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+    @MainActor private static func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
         NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     }
 
-    func testReleasingASelectionOpensTheEditorWhenEnabled() {
+    @MainActor func testReleasingASelectionOpensTheEditorWhenEnabled() {
         let (view, delegate) = dragSelection(openEditor: true)
         XCTAssertEqual(delegate.finishedSelections, [NSRect(x: 100, y: 100, width: 200, height: 150)])
         XCTAssertEqual(delegate.detachRequests, 1)
         XCTAssertFalse(view.showToolbars)
     }
 
-    func testReleasingASelectionKeepsTheOverlayWhenDisabled() {
+    @MainActor func testReleasingASelectionKeepsTheOverlayWhenDisabled() {
         let (view, delegate) = dragSelection(openEditor: false)
         XCTAssertEqual(delegate.finishedSelections.count, 1)
         XCTAssertEqual(delegate.detachRequests, 0)
         XCTAssertTrue(view.showToolbars)
     }
 
-    func testCaptureModesWithTheirOwnActionDoNotOpenTheEditor() {
+    @MainActor func testCaptureModesWithTheirOwnActionDoNotOpenTheEditor() {
         let modes: [(String, (OverlayView) -> Void)] = [
             ("OCR", { $0.autoOCRMode = true }),
             ("quick save", { $0.autoQuickSaveMode = true }),

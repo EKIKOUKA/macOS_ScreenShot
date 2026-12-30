@@ -3,17 +3,17 @@ import XCTest
 
 /// Real-world measuring (#497): people type lengths the way a tape measure or
 /// a spec sheet writes them, and the result has to survive history/projects.
-final class MeasureCalibrationTests: XCTestCase {
+nonisolated final class MeasureCalibrationTests: MainActorTestCase, @unchecked Sendable {
 
-    private let posix = Locale(identifier: "en_US_POSIX")
+    @MainActor private let posix = Locale(identifier: "en_US_POSIX")
 
     // MARK: - Parsing
 
-    private func parse(_ text: String, _ unit: MeasureUnit = .millimeters) -> MeasureLength? {
+    @MainActor private func parse(_ text: String, _ unit: MeasureUnit = .millimeters) -> MeasureLength? {
         MeasureLengthParser.parse(text, defaultUnit: unit)
     }
 
-    private func assertLength(_ text: String, _ value: Double, _ unit: MeasureUnit,
+    @MainActor private func assertLength(_ text: String, _ value: Double, _ unit: MeasureUnit,
                               default defaultUnit: MeasureUnit = .millimeters,
                               file: StaticString = #filePath, line: UInt = #line) {
         guard let parsed = parse(text, defaultUnit) else {
@@ -23,7 +23,7 @@ final class MeasureCalibrationTests: XCTestCase {
         XCTAssertEqual(parsed.value, value, accuracy: 1e-9, "\"\(text)\"", file: file, line: line)
     }
 
-    func testPlainNumbersUseTheChosenUnit() {
+    @MainActor func testPlainNumbersUseTheChosenUnit() {
         assertLength("90", 90, .millimeters)
         assertLength("  90  ", 90, .millimeters)
         assertLength("3.5", 3.5, .inches, default: .inches)
@@ -31,7 +31,7 @@ final class MeasureCalibrationTests: XCTestCase {
         assertLength(".5", 0.5, .meters, default: .meters)
     }
 
-    func testTypedUnitsWinOverTheMenu() {
+    @MainActor func testTypedUnitsWinOverTheMenu() {
         assertLength("90 mm", 90, .millimeters, default: .inches)
         assertLength("90mm", 90, .millimeters, default: .inches)
         assertLength("2.4 m", 2.4, .meters)
@@ -45,7 +45,7 @@ final class MeasureCalibrationTests: XCTestCase {
         assertLength("90 MM", 90, .millimeters)
     }
 
-    func testFractionsAsOnATapeMeasure() {
+    @MainActor func testFractionsAsOnATapeMeasure() {
         assertLength("3 1/2 in", 3.5, .inches)
         assertLength("3-1/2\"", 3.5, .inches)
         assertLength("1/2", 0.5, .inches, default: .inches)
@@ -55,7 +55,7 @@ final class MeasureCalibrationTests: XCTestCase {
         assertLength("5 3/16", 5.1875, .inches, default: .inches)
     }
 
-    func testFeetAndInchesCombine() {
+    @MainActor func testFeetAndInchesCombine() {
         assertLength("6' 2\"", 6 + 2.0 / 12, .feet)
         assertLength("6'2\"", 6 + 2.0 / 12, .feet)
         assertLength("6 ft 2 1/2 in", 6 + 2.5 / 12, .feet)
@@ -63,7 +63,7 @@ final class MeasureCalibrationTests: XCTestCase {
         assertLength("1 m 50 cm", 1.5, .meters)
     }
 
-    func testNonsenseIsRejected() {
+    @MainActor func testNonsenseIsRejected() {
         for text in ["", "   ", "abc", "mm", "0", "0 mm", "-3", "3/0", "1 2", "2 in 3 ft", "3 1/2/4",
                      "12 mmx", "9e99999", "1 in 2 in"] {
             XCTAssertNil(parse(text), "\"\(text)\" should not parse")
@@ -72,7 +72,7 @@ final class MeasureCalibrationTests: XCTestCase {
 
     // MARK: - Formatting
 
-    func testMetricFormattingKeepsSensiblePrecision() {
+    @MainActor func testMetricFormattingKeepsSensiblePrecision() {
         XCTAssertEqual(MeasureLengthFormatter.string(for: 3.456, unit: .millimeters, locale: posix), "3.46 mm")
         XCTAssertEqual(MeasureLengthFormatter.string(for: 34.56, unit: .millimeters, locale: posix), "34.6 mm")
         XCTAssertEqual(MeasureLengthFormatter.string(for: 345.6, unit: .millimeters, locale: posix), "346 mm")
@@ -81,7 +81,7 @@ final class MeasureCalibrationTests: XCTestCase {
                                                      locale: Locale(identifier: "de_DE")), "2,50 cm")
     }
 
-    func testImperialFormattingUsesSixteenths() {
+    @MainActor func testImperialFormattingUsesSixteenths() {
         XCTAssertEqual(MeasureLengthFormatter.string(for: 3.5, unit: .inches), "3 1/2 in")
         XCTAssertEqual(MeasureLengthFormatter.string(for: 0.25, unit: .inches), "1/4 in")
         XCTAssertEqual(MeasureLengthFormatter.string(for: 2.0, unit: .inches), "2 in")
@@ -93,7 +93,7 @@ final class MeasureCalibrationTests: XCTestCase {
         XCTAssertEqual(MeasureLengthFormatter.string(for: (11 + 31.0 / 32) / 12, unit: .feet), "1 ft")
     }
 
-    func testFormattedLengthsParseBack() {
+    @MainActor func testFormattedLengthsParseBack() {
         for (value, unit) in [(3.5, MeasureUnit.inches), (6 + 2.5 / 12, .feet), (34.5, .millimeters), (1.25, .meters)] {
             let text = MeasureLengthFormatter.string(for: value, unit: unit, locale: posix)
             let parsed = MeasureLengthParser.parse(text, defaultUnit: .centimeters)
@@ -104,7 +104,7 @@ final class MeasureCalibrationTests: XCTestCase {
 
     // MARK: - Calibration
 
-    func testCalibrationMapsTheReferenceToItsLength() throws {
+    @MainActor func testCalibrationMapsTheReferenceToItsLength() throws {
         // A 90 mm brick drawn 270 points long: 3 points per mm.
         let calibration = try XCTUnwrap(MeasureCalibration(
             referencePoints: 270, length: MeasureLength(value: 90, unit: .millimeters)))
@@ -116,14 +116,14 @@ final class MeasureCalibrationTests: XCTestCase {
         XCTAssertEqual(inches.length(ofPoints: 600), 200 / 25.4, accuracy: 1e-9)
     }
 
-    func testUnusableCalibrationsAreRefused() {
+    @MainActor func testUnusableCalibrationsAreRefused() {
         XCTAssertNil(MeasureCalibration(referencePoints: 0, length: MeasureLength(value: 1, unit: .inches)))
         XCTAssertNil(MeasureCalibration(referencePoints: 100, length: MeasureLength(value: 0, unit: .inches)))
         XCTAssertNil(MeasureCalibration(referencePoints: .nan, length: MeasureLength(value: 1, unit: .inches)))
         XCTAssertNil(MeasureCalibration(referencePoints: 100, length: MeasureLength(value: .infinity, unit: .mm)))
     }
 
-    func testDecodingDropsBrokenOrUnknownScales() throws {
+    @MainActor func testDecodingDropsBrokenOrUnknownScales() throws {
         let decoder = JSONDecoder()
         let good = try decoder.decode(MeasureCalibration.self,
                                       from: Data(#"{"pointsPerUnit": 2.5, "unit": "cm"}"#.utf8))
@@ -134,7 +134,7 @@ final class MeasureCalibrationTests: XCTestCase {
         }
     }
 
-    func testEditStateKeepsTheScaleAndOlderStatesStillDecode() throws {
+    @MainActor func testEditStateKeepsTheScaleAndOlderStatesStillDecode() throws {
         var state = CaptureEditState()
         XCTAssertFalse(state.hasEditableState)
         state.measureCalibration = MeasureCalibration(pointsPerUnit: 4, unit: .feet)
@@ -155,10 +155,9 @@ private extension MeasureUnit {
 
 /// The canvas side: one scale for the whole image, every measure line
 /// relabelled with it, one undo step to take it back.
-@MainActor
-final class MeasureScaleCanvasTests: XCTestCase {
+nonisolated final class MeasureScaleCanvasTests: MainActorTestCase, @unchecked Sendable {
 
-    private func makeEditor() -> EditorView {
+    @MainActor private func makeEditor() -> EditorView {
         let view = EditorView()
         view.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         view.screenshotImage = ImageProbe.quadrantImage(width: 300, height: 200)
@@ -166,12 +165,12 @@ final class MeasureScaleCanvasTests: XCTestCase {
         return view
     }
 
-    private func measure(_ length: CGFloat) -> Annotation {
+    @MainActor private func measure(_ length: CGFloat) -> Annotation {
         Annotation(tool: .measure, startPoint: NSPoint(x: 10, y: 10),
                    endPoint: NSPoint(x: 10 + length, y: 10), color: .red, strokeWidth: 2)
     }
 
-    func testSettingAScaleRelabelsEveryMeasureLineAndUndoesInOneStep() {
+    @MainActor func testSettingAScaleRelabelsEveryMeasureLineAndUndoesInOneStep() {
         let editor = makeEditor()
         let a = measure(100), b = measure(50)
         let arrow = Annotation(tool: .arrow, startPoint: .zero, endPoint: NSPoint(x: 5, y: 5), color: .red, strokeWidth: 2)
@@ -202,7 +201,7 @@ final class MeasureScaleCanvasTests: XCTestCase {
         XCTAssertEqual(a.measureCalibration, scale)
     }
 
-    func testAReusedOverlayForgetsThePreviousCapturesScale() {
+    @MainActor func testAReusedOverlayForgetsThePreviousCapturesScale() {
         // Overlay views are pooled per display; one capture's scale must not
         // label the next capture's measurements.
         let overlay = OverlayView()
@@ -215,7 +214,7 @@ final class MeasureScaleCanvasTests: XCTestCase {
         XCTAssertNil(overlay.captureEditState().measureCalibration)
     }
 
-    func testSettingTheSameScaleTwiceIsNotAnEdit() {
+    @MainActor func testSettingTheSameScaleTwiceIsNotAnEdit() {
         let editor = makeEditor()
         let scale = MeasureCalibration(pointsPerUnit: 2, unit: .millimeters)
         editor.setMeasureCalibration(scale)
@@ -224,7 +223,7 @@ final class MeasureScaleCanvasTests: XCTestCase {
         XCTAssertEqual(editor.undoStack.count, depth)
     }
 
-    func testRestoredCapturesAdoptTheScaleTheirLinesCarry() {
+    @MainActor func testRestoredCapturesAdoptTheScaleTheirLinesCarry() {
         let editor = makeEditor()
         let line = measure(80)
         line.measureCalibration = MeasureCalibration(pointsPerUnit: 8, unit: .inches)
@@ -239,7 +238,7 @@ final class MeasureScaleCanvasTests: XCTestCase {
         XCTAssertEqual(editor.captureEditState().measureCalibration, state.measureCalibration)
     }
 
-    func testCalibratedLabelsRenderWithoutCrashingAtAnyAngle() throws {
+    @MainActor func testCalibratedLabelsRenderWithoutCrashingAtAnyAngle() throws {
         let editor = makeEditor()
         let lines = [
             Annotation(tool: .measure, startPoint: NSPoint(x: 10, y: 10), endPoint: NSPoint(x: 200, y: 10), color: .red, strokeWidth: 2),

@@ -1,19 +1,19 @@
 import CoreGraphics
 import XCTest
 
-final class CursorTelemetryTests: XCTestCase {
-    private let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 800, height: 600),
+nonisolated final class CursorTelemetryTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 800, height: 600),
                                                 pixelSize: CGSize(width: 1600, height: 1200), frameRate: 60,
                                                 createdAt: Date(timeIntervalSince1970: 1_000),
                                                 cursorHiddenInVideo: true, overlaysInTelemetry: true)
 
-    private func encode(_ events: [CursorTelemetry.Event]) throws -> Data {
+    @MainActor private func encode(_ events: [CursorTelemetry.Event]) throws -> Data {
         var data = try CursorTelemetry.encodeHeader(header)
         for event in events { CursorTelemetry.encode(event, into: &data) }
         return data
     }
 
-    private var sampleEvents: [CursorTelemetry.Event] {
+    @MainActor private var sampleEvents: [CursorTelemetry.Event] {
         let png = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
         return [
             .shapeDefinition(.init(id: 1, hotspot: CGPoint(x: 5, y: 5), size: CGSize(width: 28, height: 40), png: png)),
@@ -27,13 +27,13 @@ final class CursorTelemetryTests: XCTestCase {
         ]
     }
 
-    func testRoundTripPreservesEveryRecordType() throws {
+    @MainActor func testRoundTripPreservesEveryRecordType() throws {
         let decoded = try CursorTelemetry.decode(try encode(sampleEvents))
         XCTAssertEqual(decoded.header, header)
         XCTAssertEqual(decoded.events, sampleEvents)
     }
 
-    func testEveryTruncationKeepsACompletePrefix() throws {
+    @MainActor func testEveryTruncationKeepsACompletePrefix() throws {
         let data = try encode(sampleEvents)
         let headerLength = try CursorTelemetry.encodeHeader(header).count
         var previousCount = 0
@@ -46,7 +46,7 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual(previousCount, sampleEvents.count)
     }
 
-    func testRejectsForeignOrDamagedHeaders() throws {
+    @MainActor func testRejectsForeignOrDamagedHeaders() throws {
         XCTAssertThrowsError(try CursorTelemetry.decode(Data("NOPE".utf8)))
         var data = try encode([])
         data[4] = 99 // version
@@ -59,7 +59,7 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertThrowsError(try CursorTelemetry.decode(huge))
     }
 
-    func testUnknownTagStopsReadingWithoutThrowing() throws {
+    @MainActor func testUnknownTagStopsReadingWithoutThrowing() throws {
         var data = try encode([.move(time: 1, x: 0.5, y: 0.5)])
         data.append(0xEE)
         data.append(contentsOf: [1, 2, 3])
@@ -67,7 +67,7 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual(decoded.events, [.move(time: 1, x: 0.5, y: 0.5)])
     }
 
-    func testMediaClockRemovesPausesAndAnchorsToFirstFrame() {
+    @MainActor func testMediaClockRemovesPausesAndAnchorsToFirstFrame() {
         let events: [CursorTelemetry.Event] = [
             .move(time: 90, x: 0, y: 0),          // long before the first frame → dropped
             .move(time: 99.8, x: 0, y: 0),        // just before the first frame → clamped to 0
@@ -91,14 +91,14 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual(recording.clicks[0].upTime ?? 0, 4.2, accuracy: 0.0001)
     }
 
-    func testMissingAnchorFallsBackToFirstSample() {
+    @MainActor func testMissingAnchorFallsBackToFirstSample() {
         let recording = CursorRecording(header: header, events: [.move(time: 50, x: 0.1, y: 0.1),
                                                                  .move(time: 51, x: 0.2, y: 0.2)])
         XCTAssertFalse(recording.hasStartAnchor)
         XCTAssertEqual(recording.times, [0, 1])
     }
 
-    func testPositionInterpolatesAndShapesStep() {
+    @MainActor func testPositionInterpolatesAndShapesStep() {
         let recording = CursorRecording(header: header, events: [
             .start(time: 0), .shape(time: 0, id: 3), .move(time: 0, x: 0, y: 0), .move(time: 1, x: 1, y: 0.5),
             .shape(time: 2, id: 4),
@@ -111,7 +111,7 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual(recording.pixelsPerPoint, 2)
     }
 
-    func testWriterStreamsReadableFileAndClosesIdempotently() throws {
+    @MainActor func testWriterStreamsReadableFileAndClosesIdempotently() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mstl")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try CursorTelemetryWriter(url: url, header: header)
@@ -131,7 +131,7 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     }
 
-    func testKeyTextIsBoundedWithoutSplittingCharacters() throws {
+    @MainActor func testKeyTextIsBoundedWithoutSplittingCharacters() throws {
         let long = String(repeating: "é", count: 100)
         let decoded = try CursorTelemetry.decode(try encode([.key(time: 1, down: true, keyCode: 1, modifiers: 0,
                                                                   characters: long)]))
@@ -140,7 +140,7 @@ final class CursorTelemetryTests: XCTestCase {
         XCTAssertTrue(text.allSatisfy { $0 == "é" })
     }
 
-    func testGlobalRegionConvertsAppKitRectsToCoreGraphics() {
+    @MainActor func testGlobalRegionConvertsAppKitRectsToCoreGraphics() {
         let region = CursorTelemetryRecorder.globalRegion(forAppKitRect: NSRect(x: 10, y: 20, width: 100, height: 50))
         let primary = NSScreen.screens.first?.frame.height ?? 70
         XCTAssertEqual(region.minX, 10)
@@ -151,8 +151,8 @@ final class CursorTelemetryTests: XCTestCase {
     }
 }
 
-final class CursorMotionTests: XCTestCase {
-    private func recording(_ samples: [(Double, Float, Float)], keys: [Double] = []) -> CursorRecording {
+nonisolated final class CursorMotionTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func recording(_ samples: [(Double, Float, Float)], keys: [Double] = []) -> CursorRecording {
         var events: [CursorTelemetry.Event] = [.start(time: 0)]
         events += samples.map { .move(time: $0.0, x: $0.1, y: $0.2) }
         events += keys.map { .key(time: $0, down: true, keyCode: 0, modifiers: 0, characters: "a") }
@@ -162,14 +162,14 @@ final class CursorMotionTests: XCTestCase {
         return CursorRecording(header: header, events: events)
     }
 
-    func testZeroSmoothingFollowsRawSamples() {
+    @MainActor func testZeroSmoothingFollowsRawSamples() {
         let rec = recording([(0, 0, 0), (1, 1, 1)])
         let track = CursorMotion.buildTrack(from: rec, smoothing: 0)
         XCTAssertTrue(track.xs.isEmpty)
         XCTAssertEqual(track.position(at: 0.25)?.x ?? -1, 0.25, accuracy: 0.0001)
     }
 
-    func testSmoothingLagsThenSettlesWithoutOvershoot() {
+    @MainActor func testSmoothingLagsThenSettlesWithoutOvershoot() {
         let rec = recording([(0, 0, 0), (0.01, 1, 0), (3, 1, 0)])
         let track = CursorMotion.buildTrack(from: rec, smoothing: 0.6)
         let early = track.position(at: 0.05)!.x
@@ -184,7 +184,7 @@ final class CursorMotionTests: XCTestCase {
         XCTAssertEqual(track.position(at: 3)!.x, 1, accuracy: 0.001)
     }
 
-    func testTrackIsDeterministicAndQueryableAtAnyTime() {
+    @MainActor func testTrackIsDeterministicAndQueryableAtAnyTime() {
         let samples = (0..<600).map { i in (Double(i) / 120, Float(sin(Double(i) / 30) * 0.4 + 0.5), Float(0.5)) }
         let a = CursorMotion.buildTrack(from: recording(samples), smoothing: 0.5)
         let b = CursorMotion.buildTrack(from: recording(samples), smoothing: 0.5)
@@ -192,7 +192,7 @@ final class CursorMotionTests: XCTestCase {
         for t in [-5.0, 0, 2.5, 100] { XCTAssertNotNil(a.position(at: t)) }
     }
 
-    func testIdleOpacityFadesAfterDelayAndReturnsOnMovement() {
+    @MainActor func testIdleOpacityFadesAfterDelayAndReturnsOnMovement() {
         let rec = recording([(0, 0, 0), (0.1, 0.5, 0.5), (0.2, 0.6, 0.6), (6, 0.6, 0.6), (6.1, 0.8, 0.8)])
         let track = CursorMotion.buildTrack(from: rec, smoothing: 0)
         XCTAssertEqual(track.idleOpacity(at: 0.5, delay: 2), 1)
@@ -200,7 +200,7 @@ final class CursorMotionTests: XCTestCase {
         XCTAssertEqual(track.idleOpacity(at: 6.5, delay: 2), 1)
     }
 
-    func testTypingHidesPointerUntilItMoves() {
+    @MainActor func testTypingHidesPointerUntilItMoves() {
         let rec = recording([(0, 0, 0), (0.1, 0.5, 0.5), (4, 0.5, 0.5), (4.1, 0.7, 0.7)], keys: [2])
         let track = CursorMotion.buildTrack(from: rec, smoothing: 0)
         XCTAssertEqual(CursorMotion.typingOpacity(at: 1, keyTimes: [2], track: track), 1)
@@ -208,7 +208,7 @@ final class CursorMotionTests: XCTestCase {
         XCTAssertEqual(CursorMotion.typingOpacity(at: 4.5, keyTimes: [2], track: track), 1)
     }
 
-    func testClickEffectTiming() {
+    @MainActor func testClickEffectTiming() {
         let clicks = [CursorRecording.Click(time: 1, upTime: 1.1, button: .left, position: .zero)]
         XCTAssertNil(CursorClickEffect.activeClick(at: 0.9, clicks: clicks))
         XCTAssertEqual(CursorClickEffect.activeClick(at: 1.25, clicks: clicks)?.progress ?? -1, 0.5, accuracy: 0.001)
@@ -218,18 +218,18 @@ final class CursorMotionTests: XCTestCase {
     }
 }
 
-final class CameraPathTests: XCTestCase {
-    private let layout = VideoSceneGeometry.layout(contentSize: CGSize(width: 1920, height: 1080),
+nonisolated final class CameraPathTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private let layout = VideoSceneGeometry.layout(contentSize: CGSize(width: 1920, height: 1080),
                                                    crop: CGRect(x: 0, y: 0, width: 1, height: 1),
                                                    frame: VideoFrameStyle())!
 
-    private func zoom(_ start: Double, _ end: Double, level: CGFloat = 2, center: CGPoint = CGPoint(x: 0.5, y: 0.5),
+    @MainActor private func zoom(_ start: Double, _ end: Double, level: CGFloat = 2, center: CGPoint = CGPoint(x: 0.5, y: 0.5),
                       follows: Bool = false) -> CameraPathBuilder.Zoom {
         CameraPathBuilder.Zoom(start: start, end: end, level: level, center: center, follows: follows,
                                rampIn: 0.8, rampOut: 0.8)
     }
 
-    func testIdentityOutsideZoomsAndFullLevelOnPlateau() {
+    @MainActor func testIdentityOutsideZoomsAndFullLevelOnPlateau() {
         let path = CameraPathBuilder.build(zooms: [zoom(2, 6)], layout: layout, cursor: nil, connect: true)
         XCTAssertTrue(path.state(at: 1).isIdentity)
         XCTAssertTrue(path.state(at: 7).isIdentity)
@@ -239,7 +239,7 @@ final class CameraPathTests: XCTestCase {
         XCTAssertLessThan(ramp, 2)
     }
 
-    func testFocusStaysInsideCanvasForEdgeTargets() {
+    @MainActor func testFocusStaysInsideCanvasForEdgeTargets() {
         let path = CameraPathBuilder.build(zooms: [zoom(0, 5, level: 3, center: CGPoint(x: 0, y: 1))],
                                            layout: layout, cursor: nil, connect: true)
         for t in stride(from: 0.0, through: 5.0, by: 0.05) {
@@ -250,7 +250,7 @@ final class CameraPathTests: XCTestCase {
         }
     }
 
-    func testConnectedZoomsPanWithoutZoomingOut() {
+    @MainActor func testConnectedZoomsPanWithoutZoomingOut() {
         let zooms = [zoom(0, 3, center: CGPoint(x: 0.3, y: 0.3)), zoom(3.5, 6, center: CGPoint(x: 0.7, y: 0.7))]
         let connected = CameraPathBuilder.build(zooms: zooms, layout: layout, cursor: nil, connect: true)
         let separate = CameraPathBuilder.build(zooms: zooms, layout: layout, cursor: nil, connect: false)
@@ -259,7 +259,7 @@ final class CameraPathTests: XCTestCase {
         XCTAssertEqual(connected.state(at: 5.5).focus.x, 0.7, accuracy: 0.03)
     }
 
-    func testTouchingZoomsWithDifferentLevelsBlendSmoothly() {
+    @MainActor func testTouchingZoomsWithDifferentLevelsBlendSmoothly() {
         let path = CameraPathBuilder.build(zooms: [zoom(0, 3, level: 1.5), zoom(3, 6, level: 3)],
                                            layout: layout, cursor: nil, connect: true)
         var previous = path.state(at: 1).zoom
@@ -270,7 +270,7 @@ final class CameraPathTests: XCTestCase {
         }
     }
 
-    func testFollowingZoomKeepsThePointerInView() {
+    @MainActor func testFollowingZoomKeepsThePointerInView() {
         let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 960, height: 540),
                                             pixelSize: CGSize(width: 1920, height: 1080), frameRate: 60,
                                             cursorHiddenInVideo: true, overlaysInTelemetry: true)
@@ -287,15 +287,15 @@ final class CameraPathTests: XCTestCase {
         }
     }
 
-    func testSmootherstepEndpoints() {
+    @MainActor func testSmootherstepEndpoints() {
         XCTAssertEqual(CameraPathBuilder.smootherstep(0), 0)
         XCTAssertEqual(CameraPathBuilder.smootherstep(1), 1)
         XCTAssertEqual(CameraPathBuilder.smootherstep(0.5), 0.5, accuracy: 0.0001)
     }
 }
 
-final class AutoZoomPlannerTests: XCTestCase {
-    private func recording(clicks: [(Double, CGFloat, CGFloat)]) -> CursorRecording {
+nonisolated final class AutoZoomPlannerTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func recording(clicks: [(Double, CGFloat, CGFloat)]) -> CursorRecording {
         var events: [CursorTelemetry.Event] = [.start(time: 0)]
         for (t, x, y) in clicks {
             events.append(.button(time: t, button: .left, down: true, x: Float(x), y: Float(y)))
@@ -307,7 +307,7 @@ final class AutoZoomPlannerTests: XCTestCase {
         return CursorRecording(header: header, events: events)
     }
 
-    func testClustersNearbyClicksAndSkipsOffscreenOnes() {
+    @MainActor func testClustersNearbyClicksAndSkipsOffscreenOnes() {
         let rec = recording(clicks: [(2, 0.5, 0.5), (3, 0.52, 0.5), (10, 0.2, 0.2), (15, 1.4, 0.5)])
         let suggestions = AutoZoomPlanner.suggestions(recording: rec, track: nil, range: 0...20, level: 2)
         XCTAssertEqual(suggestions.count, 2)
@@ -317,7 +317,7 @@ final class AutoZoomPlannerTests: XCTestCase {
         XCTAssertEqual(suggestions[1].center.y, 0.2, accuracy: 0.0001)
     }
 
-    func testWideClustersZoomLessAndRespectOccupiedRanges() {
+    @MainActor func testWideClustersZoomLessAndRespectOccupiedRanges() {
         let rec = recording(clicks: [(2, 0.1, 0.1), (3, 0.9, 0.9)])
         let wide = AutoZoomPlanner.suggestions(recording: rec, track: nil, range: 0...20, level: 2.5)
         XCTAssertEqual(wide.first?.level ?? 0, 1.25, accuracy: 0.001)
@@ -327,10 +327,10 @@ final class AutoZoomPlannerTests: XCTestCase {
     }
 }
 
-final class VideoSceneGeometryTests: XCTestCase {
-    private let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+nonisolated final class VideoSceneGeometryTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private let full = CGRect(x: 0, y: 0, width: 1, height: 1)
 
-    func testWithoutFrameCanvasIsTheEvenContentSize() throws {
+    @MainActor func testWithoutFrameCanvasIsTheEvenContentSize() throws {
         let layout = try XCTUnwrap(VideoSceneGeometry.layout(contentSize: CGSize(width: 1001, height: 601),
                                                              crop: full, frame: VideoFrameStyle()))
         XCTAssertEqual(layout.canvasSize, CGSize(width: 1000, height: 600))
@@ -338,7 +338,7 @@ final class VideoSceneGeometryTests: XCTestCase {
         XCTAssertEqual(layout.cornerRadius, 0)
     }
 
-    func testFramePaddingCentersTheRecording() throws {
+    @MainActor func testFramePaddingCentersTheRecording() throws {
         var frame = VideoFrameStyle()
         frame.enabled = true
         frame.padding = 0.1
@@ -351,7 +351,7 @@ final class VideoSceneGeometryTests: XCTestCase {
         XCTAssertGreaterThan(layout.cornerRadius, 0)
     }
 
-    func testFixedAspectRatiosProduceThatShapeAndFitTheRecording() throws {
+    @MainActor func testFixedAspectRatiosProduceThatShapeAndFitTheRecording() throws {
         for aspect in VideoAspectRatio.allCases where aspect != .auto {
             var frame = VideoFrameStyle()
             frame.aspect = aspect
@@ -363,7 +363,7 @@ final class VideoSceneGeometryTests: XCTestCase {
         }
     }
 
-    func testCropAndInverseMappingRoundTrip() throws {
+    @MainActor func testCropAndInverseMappingRoundTrip() throws {
         var frame = VideoFrameStyle()
         frame.enabled = true
         let crop = CGRect(x: 0.2, y: 0.1, width: 0.5, height: 0.6)
@@ -379,13 +379,13 @@ final class VideoSceneGeometryTests: XCTestCase {
         XCTAssertEqual(corner.y, layout.videoRect.minY, accuracy: 0.001)
     }
 
-    func testRejectsDegenerateInput() {
+    @MainActor func testRejectsDegenerateInput() {
         XCTAssertNil(VideoSceneGeometry.layout(contentSize: CGSize(width: 0, height: 10), crop: full, frame: VideoFrameStyle()))
         XCTAssertNil(VideoSceneGeometry.layout(contentSize: CGSize(width: CGFloat.nan, height: 10), crop: full,
                                                frame: VideoFrameStyle()))
     }
 
-    func testCameraTransformKeepsFocusCentered() {
+    @MainActor func testCameraTransformKeepsFocusCentered() {
         let state = CameraState(zoom: 2, focus: CGPoint(x: 0.25, y: 0.25))
         let size = CGSize(width: 1000, height: 500)
         let mapped = CGPoint(x: 250, y: 125).applying(state.transform(canvasSize: size))
@@ -399,12 +399,12 @@ final class VideoSceneGeometryTests: XCTestCase {
     }
 }
 
-final class KeystrokeAndCaptionTimelineTests: XCTestCase {
-    private func key(_ t: Double, _ c: String, _ mods: UInt32 = 0) -> CursorRecording.Key {
+nonisolated final class KeystrokeAndCaptionTimelineTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor private func key(_ t: Double, _ c: String, _ mods: UInt32 = 0) -> CursorRecording.Key {
         CursorRecording.Key(time: t, keyCode: 0, modifiers: mods, characters: c)
     }
 
-    func testShortcutsStandAloneAndTypingAccumulates() {
+    @MainActor func testShortcutsStandAloneAndTypingAccumulates() {
         let labels = KeystrokeTimeline.labels(from: [key(0, "h"), key(0.2, "i"), key(0.4, "Space"), key(0.6, "x"),
                                                      key(1, "s", KeystrokeTimeline.commandMask | KeystrokeTimeline.shiftMask)],
                                               shortcutsOnly: false)
@@ -413,20 +413,20 @@ final class KeystrokeAndCaptionTimelineTests: XCTestCase {
         XCTAssertEqual(labels[3].end, 1, accuracy: 0.0001, "a new label replaces the previous one")
     }
 
-    func testShortcutsOnlyHidesTyping() {
+    @MainActor func testShortcutsOnlyHidesTyping() {
         let labels = KeystrokeTimeline.labels(from: [key(0, "h"), key(1, "↩"), key(2, "c", KeystrokeTimeline.commandMask)],
                                               shortcutsOnly: true)
         XCTAssertEqual(labels.map(\.text), ["⌘ C"])
     }
 
-    func testActiveLabelFades() {
+    @MainActor func testActiveLabelFades() {
         let labels = [KeystrokeTimeline.Label(start: 1, end: 2, text: "⌘ C")]
         XCTAssertNil(KeystrokeTimeline.active(at: 0.5, in: labels))
         XCTAssertEqual(KeystrokeTimeline.active(at: 1.5, in: labels)?.1 ?? 0, 1)
         XCTAssertLessThan(KeystrokeTimeline.active(at: 1.95, in: labels)?.1 ?? 1, 1)
     }
 
-    func testCaptionSegmentationAndSubRip() {
+    @MainActor func testCaptionSegmentationAndSubRip() {
         let words = ["Hello", "there.", "This", "is", "a", "long", "caption", "line"].enumerated().map { i, w in
             CaptionTimeline.Word(text: w, start: Double(i) * 0.4, end: Double(i) * 0.4 + 0.3)
         }
@@ -438,8 +438,8 @@ final class KeystrokeAndCaptionTimelineTests: XCTestCase {
     }
 }
 
-final class VideoProjectPersistenceTests: XCTestCase {
-    func testRoundTripKeepsSegmentsAndLook() throws {
+nonisolated final class VideoProjectPersistenceTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testRoundTripKeepsSegmentsAndLook() throws {
         var look = VideoLook()
         look.frame.enabled = true
         look.frame.aspect = .square
@@ -457,7 +457,7 @@ final class VideoProjectPersistenceTests: XCTestCase {
         XCTAssertTrue(copy.hasEdits)
     }
 
-    func testMissingKeysAndCorruptSegmentsDecodeLeniently() throws {
+    @MainActor func testMissingKeysAndCorruptSegmentsDecodeLeniently() throws {
         let json = """
         {"sourceDuration": 20, "trimEnd": 50, "look": {"frame": {"padding": 9, "aspect": "nonsense"}},
          "zooms": [{"startTime": 1, "endTime": 3, "zoomLevel": 99}, "garbage", {"startTime": 30, "endTime": 40}],
@@ -474,7 +474,7 @@ final class VideoProjectPersistenceTests: XCTestCase {
         XCTAssertNil(VideoProject.decode(Data("{}".utf8)), "a project without a source duration is unusable")
     }
 
-    func testRememberedLookRoundTrips() {
+    @MainActor func testRememberedLookRoundTrips() {
         withDefaults([VideoLook.defaultsKey: nil]) {
             XCTAssertNil(VideoLook.remembered())
             var look = VideoLook.recordingDefault
@@ -484,14 +484,14 @@ final class VideoProjectPersistenceTests: XCTestCase {
         }
     }
 
-    func testUntouchedProjectHasNoEdits() {
+    @MainActor func testUntouchedProjectHasNoEdits() {
         XCTAssertFalse(VideoProject(sourceDuration: 10, look: VideoLook()).hasEdits)
         XCTAssertTrue(VideoProject(sourceDuration: 10, look: VideoLook.recordingDefault).hasEdits)
     }
 }
 
-final class PointerSamplerTests: XCTestCase {
-    func testStationaryPollsWriteNothingAndPausesGetAHoldSample() {
+nonisolated final class PointerSamplerTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testStationaryPollsWriteNothingAndPausesGetAHoldSample() {
         var sampler = PointerSampler()
         let up = [false, false, false]
         XCTAssertEqual(sampler.sample(time: 0, x: 0.1, y: 0.1, buttons: up), [.move(time: 0, x: 0.1, y: 0.1)])
@@ -506,7 +506,7 @@ final class PointerSamplerTests: XCTestCase {
         XCTAssertEqual(pressed, [.button(time: 10.016, button: .left, down: true, x: 0.6, y: 0.5)])
     }
 
-    func testHoldSamplesKeepThePointerStillAndIdleHidingWorking() {
+    @MainActor func testHoldSamplesKeepThePointerStillAndIdleHidingWorking() {
         var sampler = PointerSampler()
         var events: [CursorTelemetry.Event] = [.start(time: 0)]
         for t in stride(from: 0.0, through: 1, by: 0.008) { events += sampler.sample(time: t, x: Float(t) * 0.2, y: 0.5, buttons: [false, false, false]) }
@@ -520,8 +520,8 @@ final class PointerSamplerTests: XCTestCase {
     }
 }
 
-final class CaptionOrderingTests: XCTestCase {
-    func testActiveCaptionIgnoresArrayOrder() {
+nonisolated final class CaptionOrderingTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testActiveCaptionIgnoresArrayOrder() {
         let late = VideoCaptionSegment(startTime: 5, endTime: 7, text: "late")
         let early = VideoCaptionSegment(startTime: 1, endTime: 3, text: "early")
         XCTAssertEqual(CaptionTimeline.active(at: 2, in: [early, late])?.0.text, "early")
@@ -531,8 +531,8 @@ final class CaptionOrderingTests: XCTestCase {
     }
 }
 
-final class KeystrokeFadeTests: XCTestCase {
-    func testTypingContinuationsDoNotFlicker() {
+nonisolated final class KeystrokeFadeTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testTypingContinuationsDoNotFlicker() {
         let labels = [KeystrokeTimeline.Label(start: 0, end: 0.2, text: "h"),
                       KeystrokeTimeline.Label(start: 0.2, end: 1.6, text: "hi")]
         XCTAssertEqual(KeystrokeTimeline.active(at: 0.21, in: labels)?.1 ?? 0, 1, "continuation shows at full opacity")
@@ -540,8 +540,8 @@ final class KeystrokeFadeTests: XCTestCase {
     }
 }
 
-final class CursorSwayTests: XCTestCase {
-    func testPointerTiltsAgainstItsMotionAndRestsUpright() {
+nonisolated final class CursorSwayTests: MainActorTestCase, @unchecked Sendable {
+    @MainActor func testPointerTiltsAgainstItsMotionAndRestsUpright() {
         let header = CursorTelemetry.Header(sourcePointSize: CGSize(width: 100, height: 100), pixelSize: CGSize(width: 100, height: 100),
                                             frameRate: 30, cursorHiddenInVideo: true, overlaysInTelemetry: true)
         var events: [CursorTelemetry.Event] = [.start(time: 0)]
