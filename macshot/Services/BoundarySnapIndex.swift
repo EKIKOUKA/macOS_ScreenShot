@@ -45,61 +45,50 @@ struct BoundarySnapIndex {
     /// Build the index from a screenshot CGImage drawn into `drawRect`.
     /// Returns nil for degenerate images. Safe to call off the main thread.
     static func build(from cgImage: CGImage, drawRect: NSRect) -> BoundarySnapIndex? {
-        let sourceWidth = cgImage.width
-        let sourceHeight = cgImage.height
-        guard sourceWidth >= 2, sourceHeight >= 2,
-              drawRect.width > 0, drawRect.height > 0 else { return nil }
-
-        // The two Float edge maps cost 8 bytes per pixel together. Captured
-        // Retina displays can easily be 8–20 MP and two overlays build in
-        // parallel, so index a reduced representation instead. At 4 MP a 4K
-        // capture still has ~1.4 image pixels per on-screen point, which is
-        // more than enough for the 4-point snap radius.
-        let maxIndexedPixels = 4_000_000
-        let sourcePixelCount = sourceWidth * sourceHeight
-        let scale = sourcePixelCount > maxIndexedPixels
-            ? sqrt(Double(maxIndexedPixels) / Double(sourcePixelCount))
-            : 1.0
-        let w = max(2, Int((Double(sourceWidth) * scale).rounded()))
-        let h = max(2, Int((Double(sourceHeight) * scale).rounded()))
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w >= 2, h >= 2, drawRect.width > 0, drawRect.height > 0 else { return nil }
+        // Cap work on huge displays (e.g. 6K) — downscaling isn't needed; the
+        // arrays are O(pixels) which is fine up to ~20MP. Bail only if absurd.
+        guard w * h <= 40_000_000 else { return nil }
 
         // Render into a known RGBA8 buffer so component access is predictable.
         let bytesPerRow = w * 4
+        var pixels = [UInt8](repeating: 0, count: h * bytesPerRow)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        // Let Core Graphics own the bitmap allocation. In particular, do not
-        // hand CGContext a temporary Swift Array pointer: Core Graphics may
-        // access that backing store outside the Array's exclusivity window.
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h,
-            bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-            let data = ctx.data
-        else { return nil }
+        guard let ctx = pixels.withUnsafeMutableBytes({ ptr -> CGContext? in
+            CGContext(
+                data: ptr.baseAddress, width: w, height: h,
+                bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }) else { return nil }
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
 
         var vDiff = [Float](repeating: 0, count: h * (w + 1))
         var hDiff = [Float](repeating: 0, count: (h) * w)
 
-        let pixels = data.assumingMemoryBound(to: UInt8.self)
-        // Vertical boundaries: |column x - column x-1| per row.
-        for y in 0..<h {
-            let row = y * bytesPerRow
-            let vBase = y * (w + 1)
-            for x in 1..<w {
-                let a = row + (x - 1) * 4
-                let b = row + x * 4
-                vDiff[vBase + x] = colorDist(pixels, a, b)
+        pixels.withUnsafeBufferPointer { buf in
+            let p = buf.baseAddress!
+            // Vertical boundaries: |column x - column x-1| per row.
+            for y in 0..<h {
+                let row = y * bytesPerRow
+                let vBase = y * (w + 1)
+                for x in 1..<w {
+                    let a = row + (x - 1) * 4
+                    let b = row + x * 4
+                    vDiff[vBase + x] = colorDist(p, a, b)
+                }
             }
-        }
-        // Horizontal boundaries: |row y - row y-1| per column.
-        for y in 1..<h {
-            let rowA = (y - 1) * bytesPerRow
-            let rowB = y * bytesPerRow
-            let hBase = y * w
-            for x in 0..<w {
-                let a = rowA + x * 4
-                let b = rowB + x * 4
-                hDiff[hBase + x] = colorDist(pixels, a, b)
+            // Horizontal boundaries: |row y - row y-1| per column.
+            for y in 1..<h {
+                let rowA = (y - 1) * bytesPerRow
+                let rowB = y * bytesPerRow
+                let hBase = y * w
+                for x in 0..<w {
+                    let a = rowA + x * 4
+                    let b = rowB + x * 4
+                    hDiff[hBase + x] = colorDist(p, a, b)
+                }
             }
         }
 

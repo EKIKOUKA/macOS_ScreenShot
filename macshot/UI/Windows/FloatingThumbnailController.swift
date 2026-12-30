@@ -127,6 +127,28 @@ enum ImageContextMenu {
         return root
     }
 
+    static func shareItem(fileURL: URL, target: AnyObject, action: Selector) -> NSMenuItem {
+        let root = item(title: L("Share"), symbolName: "square.and.arrow.up", action: nil, target: nil)
+        let submenu = NSMenu()
+        let services = NSSharingService.sharingServices(forItems: [fileURL])
+        if services.isEmpty {
+            let empty = NSMenuItem(title: L("No Share Services"), action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            submenu.addItem(empty)
+        } else {
+            for service in services {
+                let serviceItem = NSMenuItem(title: service.title, action: action, keyEquivalent: "")
+                serviceItem.target = target
+                serviceItem.representedObject = service
+                serviceItem.image = service.image
+                serviceItem.image?.size = NSSize(width: 16, height: 16)
+                submenu.addItem(serviceItem)
+            }
+        }
+        root.submenu = submenu
+        return root
+    }
+
     private static func orderedApplicationURLs(for fileURL: URL) -> [URL] {
         var result: [URL] = []
         if let defaultApp = NSWorkspace.shared.urlForApplication(toOpen: fileURL) {
@@ -153,6 +175,116 @@ enum ImageContextMenu {
     }
 }
 
+/// What a plain click on the floating preview (outside its buttons) does.
+enum ThumbnailClickAction: String, CaseIterable {
+    case dismiss
+    case openEditor
+    case copy
+    case nothing
+
+    static let userDefaultsKey = "thumbnailClickAction"
+
+    static var current: ThumbnailClickAction {
+        UserDefaults.standard.string(forKey: userDefaultsKey).flatMap(Self.init(rawValue:)) ?? .dismiss
+    }
+}
+
+/// What happens to the floating preview while it is open in the editor.
+enum ThumbnailEditBehavior: String, CaseIterable {
+    /// Close the preview as soon as the editor opens.
+    case dismiss
+    /// Keep the preview in the stack; it updates whenever the editor saves.
+    case keep
+    /// Hide the preview while editing and bring it back on top of the stack
+    /// (with the edited image) when the editor closes.
+    case returnAfterClose
+
+    static let userDefaultsKey = "thumbnailEditBehavior"
+
+    static var current: ThumbnailEditBehavior {
+        UserDefaults.standard.string(forKey: userDefaultsKey).flatMap(Self.init(rawValue:)) ?? .dismiss
+    }
+}
+
+/// Bookkeeping for a floating preview whose capture is open in one or more
+/// editors. Pure (no windows) so it can be tested headless.
+struct ThumbnailEditingState: Equatable {
+    enum OpenResult: Equatable {
+        /// "Close preview": the preview goes away as the editor opens.
+        case dismissPreview
+        /// The preview stays where it is (dimmed) while editing.
+        case keepPreview
+        /// The preview leaves the stack until its last editor closes.
+        case suspendPreview
+    }
+
+    enum CloseResult: Equatable {
+        /// No editor opened from this preview was open.
+        case ignored
+        /// Another editor opened from this preview is still open.
+        case stillEditing
+        /// The last editor closed; the preview was visible all along.
+        case finishedEditing
+        /// The last editor closed; the hidden preview goes back on the stack.
+        case returnToStack
+    }
+
+    /// Editors opened from this preview that are still open. While non-zero
+    /// the preview never auto-dismisses.
+    private(set) var openEditorCount = 0
+    /// Hidden from the stack until its last editor closes.
+    private(set) var isSuspended = false
+
+    var isEditing: Bool { openEditorCount > 0 }
+    /// The next `editorDidClose()` brings the hidden preview back.
+    var returnsOnNextEditorClose: Bool { isSuspended && openEditorCount == 1 }
+
+    mutating func editorWillOpen(_ behavior: ThumbnailEditBehavior) -> OpenResult {
+        switch behavior {
+        case .dismiss:
+            return .dismissPreview
+        case .keep:
+            openEditorCount += 1
+            return .keepPreview
+        case .returnAfterClose:
+            openEditorCount += 1
+            if isSuspended { return .keepPreview }
+            isSuspended = true
+            return .suspendPreview
+        }
+    }
+
+    mutating func editorDidClose() -> CloseResult {
+        guard openEditorCount > 0 else { return .ignored }
+        openEditorCount -= 1
+        guard openEditorCount == 0 else { return .stillEditing }
+        guard isSuspended else { return .finishedEditing }
+        isSuspended = false
+        return .returnToStack
+    }
+}
+
+/// Which floating previews a new preview (or editor output) affects. Pure so
+/// the stacking rules can be tested without windows.
+struct FloatingThumbnailStackPlan: Equatable {
+    /// Index of a preview already showing this history entry; it is updated
+    /// in place instead of stacking a duplicate.
+    var updateIndex: Int?
+    /// Previews to close first ("Replace previous" stacking mode).
+    var dismissIndices: [Int]
+
+    init(updateIndex: Int?, dismissIndices: [Int]) {
+        self.updateIndex = updateIndex
+        self.dismissIndices = dismissIndices
+    }
+
+    init(existingEntryIDs: [String?], newEntryID: String?, stacking: Bool) {
+        let update = newEntryID.flatMap { id in existingEntryIDs.firstIndex { $0 == id } }
+        updateIndex = update
+        dismissIndices = stacking ? [] : existingEntryIDs.indices.filter { $0 != update }
+    }
+}
+
 enum FloatingThumbnailCorner: String {
     case bottomRight
     case bottomLeft
@@ -168,7 +300,7 @@ enum FloatingThumbnailCorner: String {
     }
 }
 
-private enum ThumbnailDismissGesture {
+enum ThumbnailDismissGesture {
     case mouseDrag
     case scroll
 }
@@ -193,6 +325,21 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     private var isScrollDismissHostActive = false
     private var quickLookURL: URL?
     var onDismiss: (() -> Void)?
+    /// Editors opened from this preview, and whether it waits off the stack.
+    private var editing = ThumbnailEditingState()
+    var isEditing: Bool { editing.isEditing }
+    /// Window opacity when no gesture is fading it: half-transparent while editing.
+    private var restingAlpha: CGFloat { isEditing ? 0.5 : 1 }
+    /// True while the preview is hidden from the stack until its editor closes.
+    var isSuspended: Bool { editing.isSuspended }
+    /// False once the preview is on its way out (auto-dismiss animation or a
+    /// dismiss gesture): an output must then stack a fresh preview instead of
+    /// updating one that is about to disappear.
+    var canUpdateInPlace: Bool { window != nil && !isInteractiveDismissActive }
+    /// The next editor close brings this hidden preview back on the stack.
+    var returnsToStackOnNextEditorClose: Bool { editing.returnsOnNextEditorClose }
+    /// Called when the preview leaves the stack to wait for its editor.
+    var onSuspended: (() -> Void)?
 
     // Action callbacks
     var onCopy:     (() -> Void)?
@@ -200,6 +347,9 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     var onSaveAs:   (() -> Void)?
     var onPin:      (() -> Void)?
     var onEdit:     (() -> Void)?
+    #if !OFFLINE
+    var onUpload:   (() -> Void)?
+    #endif
     var onDelete:   (() -> Void)?
     var onCloseAll: (() -> Void)?
     var onSaveAll:  (() -> Void)?
@@ -220,7 +370,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
     func show(at origin: NSPoint, corner: FloatingThumbnailCorner) {
         self.corner = corner
-        let screen = NSScreen.main ?? NSScreen.screens[0]
+        guard let screen = NSScreen.preferred else { return }
         let screenFrame = screen.visibleFrame
 
         // Fit image within max bounds preserving aspect ratio, then enforce
@@ -269,7 +419,11 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         view.onCopy     = { [weak self] in self?.onCopy?();     self?.dismiss() }
         view.onSave     = { [weak self] in self?.onSave?();     self?.dismiss() }
         view.onPin      = { [weak self] in self?.onPin?();      self?.dismiss() }
-        view.onEdit     = { [weak self] in self?.onEdit?();     self?.dismiss() }
+        view.onEdit     = { [weak self] in self?.openEditor() }
+        view.onBodyClick = { [weak self] in self?.handleBodyClick() }
+        #if !OFFLINE
+        view.onUpload   = { [weak self] in self?.onUpload?();   self?.dismiss() }
+        #endif
         view.onDelete   = { [weak self] in self?.onDelete?();   self?.dismiss() }
         view.onCloseAll = { [weak self] in self?.onCloseAll?() }
         view.onSaveAll  = { [weak self] in self?.onSaveAll?() }
@@ -302,11 +456,95 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     private func scheduleAutoDismiss() {
         dismissTask?.cancel()
         dismissTask = nil
+        guard !isEditing else { return }
         let seconds = UserDefaults.standard.object(forKey: "thumbnailAutoDismiss") as? Int ?? 5
         guard seconds > 0 else { return }
         let task = DispatchWorkItem { [weak self] in self?.animateOut() }
         dismissTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(seconds), execute: task)
+    }
+
+    // MARK: - Editing
+
+    /// Open this preview in the editor, applying the "While editing" preference.
+    func openEditor() {
+        switch editing.editorWillOpen(ThumbnailEditBehavior.current) {
+        case .dismissPreview:
+            onEdit?()
+            dismiss()
+            return
+        case .keepPreview:
+            updateEditingAppearance()
+            pauseAutoDismiss()
+        case .suspendPreview:
+            updateEditingAppearance()
+            pauseAutoDismiss()
+            window?.orderOut(nil)
+            onSuspended?()
+        }
+        onEdit?()
+    }
+
+    /// Called when an editor opened from this preview closes. When the preview
+    /// was hidden, `origin` is where it should slide back in.
+    func editorDidClose(returnTo origin: NSPoint?) {
+        switch editing.editorDidClose() {
+        case .ignored, .stillEditing:
+            return
+        case .finishedEditing:
+            updateEditingAppearance()
+        case .returnToStack:
+            thumbnailView?.isDimmed = false
+            slideBackIn(to: origin ?? targetFrame.origin)
+        }
+        // A preview under the pointer is rescheduled when the pointer leaves
+        // it (onHoverExit). Ask where the pointer is rather than the hover
+        // flag: a preview hidden while its editor was open never saw the
+        // pointer leave.
+        if !targetFrame.contains(NSEvent.mouseLocation) { scheduleAutoDismiss() }
+    }
+
+    /// An output re-showed this preview's capture: give it a full auto-dismiss
+    /// period again (unless it is being edited or hovered).
+    func restartAutoDismiss() {
+        guard window != nil, !isEditing, !isInteractiveDismissActive,
+              thumbnailView?.isHovering != true else { return }
+        scheduleAutoDismiss()
+    }
+
+    /// Gray out and fade the preview while its editor is open, restore it after.
+    private func updateEditingAppearance() {
+        thumbnailView?.isDimmed = isEditing
+        guard let window, !isInteractiveDismissActive else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.2
+            window.animator().alphaValue = restingAlpha
+        }
+    }
+
+    private func slideBackIn(to origin: NSPoint) {
+        guard let window = window, let screen = NSScreen.preferred else { return }
+        let finalFrame = NSRect(origin: origin, size: targetFrame.size)
+        targetFrame = finalFrame
+        let screenFrame = screen.visibleFrame
+        let startX = corner.isLeft ? screenFrame.minX - finalFrame.width - 10 : screenFrame.maxX + 10
+        window.alphaValue = restingAlpha
+        window.setFrame(NSRect(x: startX, y: finalFrame.minY, width: finalFrame.width, height: finalFrame.height), display: false)
+        window.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.3
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrame(finalFrame, display: true)
+        })
+    }
+
+    private func handleBodyClick() {
+        switch ThumbnailClickAction.current {
+        case .dismiss:    dismiss()
+        case .openEditor: openEditor()
+        case .copy:       onCopy?(); dismiss()
+        case .nothing:    break
+        }
     }
 
     func dismiss() {
@@ -332,7 +570,10 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     }
 
     func hideWindow() { window?.orderOut(nil) }
-    func showWindow() { window?.orderFront(nil) }
+    func showWindow() {
+        guard !isSuspended else { return }
+        window?.orderFront(nil)
+    }
 
     /// Update the displayed image (e.g. after editor saves new annotations).
     func updateImage(_ newImage: NSImage, annotationData: CaptureAnnotationData? = nil) {
@@ -366,6 +607,9 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
         menu.addItem(ImageContextMenu.item(title: L("Open in Editor"), symbolName: "pencil", action: #selector(contextOpenEditor), target: self, keyEquivalent: "e"))
         menu.addItem(ImageContextMenu.item(title: L("Pin to Screen"), symbolName: "pin.fill", action: #selector(contextPin), target: self))
+        #if !OFFLINE
+        menu.addItem(ImageContextMenu.item(title: L("Upload"), symbolName: "icloud.and.arrow.up", action: #selector(contextUpload), target: self))
+        #endif
         let quickLookItem = ImageContextMenu.item(title: L("Quick Look"), symbolName: "eye", action: #selector(contextQuickLook), target: self, keyEquivalent: " ")
         quickLookItem.keyEquivalentModifierMask = []
         menu.addItem(quickLookItem)
@@ -395,7 +639,10 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
     @objc private func contextSave() { onSave?(); dismiss() }
     @objc private func contextSaveAs() { onSaveAs?(); dismiss() }
     @objc private func contextPin() { onPin?(); dismiss() }
-    @objc private func contextOpenEditor() { onEdit?(); dismiss() }
+    #if !OFFLINE
+    @objc private func contextUpload() { onUpload?(); dismiss() }
+    #endif
+    @objc private func contextOpenEditor() { openEditor() }
     @objc private func contextDelete() { onDelete?(); dismiss() }
     @objc private func contextCloseAll() { onCloseAll?() }
     @objc private func contextSaveAll() { onSaveAll?() }
@@ -427,6 +674,11 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         )
     }
 
+    @objc private func contextShare(_ sender: NSMenuItem) {
+        guard let service = sender.representedObject as? NSSharingService,
+              let fileURL = makeCurrentImageFileURL() else { return }
+        service.perform(withItems: [fileURL])
+    }
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { quickLookURL == nil ? 0 : 1 }
 
@@ -483,7 +735,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
         if let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(frame) || $0.frame.intersects(frame) }) {
             return screen.visibleFrame
         }
-        return (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        return NSScreen.preferredVisibleFrame
     }
 
     private func offscreenX(for frame: NSRect) -> CGFloat {
@@ -527,7 +779,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
         if isScrollDismissHostActive {
             thumbnailView?.dismissContentOffsetX = clampedOffset * dismissDirection
-            window.alphaValue = 1 - progress * 0.45
+            window.alphaValue = restingAlpha * (1 - progress * 0.45)
             return
         }
 
@@ -538,7 +790,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
             height: startFrame.height
         )
         window.setFrame(frame, display: true)
-        window.alphaValue = 1 - progress * 0.45
+        window.alphaValue = restingAlpha * (1 - progress * 0.45)
     }
 
     private func endDismissDrag(offset: CGFloat) {
@@ -567,7 +819,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
             } else {
                 window.animator().setFrame(restoreFrame, display: true)
             }
-            window.animator().alphaValue = 1
+            window.animator().alphaValue = restingAlpha
         }, completionHandler: { [weak self] in
             guard let self = self else { return }
             Task { @MainActor [self] in
@@ -637,7 +889,7 @@ class FloatingThumbnailController: NSObject, NSDraggingSource, QLPreviewPanelDat
 
 // MARK: - Thumbnail View
 
-private class ThumbnailView: NSView {
+class ThumbnailView: NSView {
 
     var onDragStarted: ((NSEvent) -> Void)?
     var onClose:    (() -> Void)?
@@ -645,6 +897,11 @@ private class ThumbnailView: NSView {
     var onSave:     (() -> Void)?
     var onPin:      (() -> Void)?
     var onEdit:     (() -> Void)?
+    /// Click on the image itself (outside the buttons).
+    var onBodyClick: (() -> Void)?
+    #if !OFFLINE
+    var onUpload:   (() -> Void)?
+    #endif
     var onDelete:   (() -> Void)?
     var onCloseAll: (() -> Void)?
     var onSaveAll:  (() -> Void)?
@@ -662,10 +919,16 @@ private class ThumbnailView: NSView {
     @objc dynamic var dismissContentOffsetX: CGFloat = 0 {
         didSet { needsDisplay = true }
     }
+    /// Drawn grayed out while the capture is open in an editor.
+    var isDimmed: Bool = false {
+        didSet { if isDimmed != oldValue { needsDisplay = true } }
+    }
 
     private var image: NSImage
     private let thumbSize: NSSize
+    private let fitsImageInPreview = UserDefaults.standard.bool(forKey: "thumbnailLetterbox")
     private var dragStartScreenPoint: NSPoint?
+    private var pressedButtonRect: NSRect?
     private var dragMode: DragMode = .idle
     private var dismissDragOffset: CGFloat = 0
     private var scrollDismissOffset: CGFloat = 0
@@ -674,15 +937,18 @@ private class ThumbnailView: NSView {
     private var scrollDismissEndTask: DispatchWorkItem?
     private var scrollDismissGlobalMonitor: Any?
     private var scrollDismissLocalMonitor: Any?
-    private var isHovering: Bool = false
+    private(set) var isHovering: Bool = false
     private var trackingArea: NSTrackingArea?
 
     // Corner button hit rects (in view coords, updated in draw)
     private var closeBtnRect:  NSRect = .zero
     private var pinBtnRect:    NSRect = .zero
-    private var editBtnRect:   NSRect = .zero
-    private var copyBtnRect:   NSRect = .zero
-    private var saveBtnRect:   NSRect = .zero
+    private(set) var editBtnRect:   NSRect = .zero
+    #if !OFFLINE
+    private var uploadBtnRect: NSRect = .zero
+    #endif
+    private(set) var copyBtnRect:   NSRect = .zero
+    private(set) var saveBtnRect:   NSRect = .zero
 
     private var hoveredRect: NSRect = .zero
 
@@ -694,7 +960,7 @@ private class ThumbnailView: NSView {
         case exporting
     }
 
-    private struct ScrollDismissSample {
+    struct ScrollDismissSample {
         let rawDX: CGFloat
         let rawDY: CGFloat
         let didBegin: Bool
@@ -779,6 +1045,9 @@ private class ThumbnailView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         var rects = [closeBtnRect, pinBtnRect, editBtnRect, copyBtnRect, saveBtnRect]
+        #if !OFFLINE
+        rects.insert(uploadBtnRect, at: 3)
+        #endif
         let hit = rects.first { $0.contains(p) } ?? .zero
         if hit != hoveredRect {
             hoveredRect = hit
@@ -796,24 +1065,15 @@ private class ThumbnailView: NSView {
         let path = NSBezierPath(roundedRect: r, xRadius: cr, yRadius: cr)
         path.addClip()
 
-        // Dark background (visible as letterbox bars for extreme aspect ratios)
+        // Dark background doubles as the letterbox surface when fitting the image.
         NSColor(white: 0.12, alpha: 1.0).setFill()
         NSBezierPath(roundedRect: r, xRadius: cr, yRadius: cr).fill()
 
-        // Draw image with aspect fill (cropped to fill, no letterboxing)
-        let imgAspect = image.size.width / image.size.height
-        let viewAspect = r.width / r.height
-        var drawW: CGFloat
-        var drawH: CGFloat
-        if imgAspect > viewAspect {
-            // Image is wider than view — fill height, crop sides
-            drawH = r.height
-            drawW = drawH * imgAspect
-        } else {
-            // Image is taller than view — fill width, crop top/bottom
-            drawW = r.width
-            drawH = drawW / imgAspect
-        }
+        let scale = fitsImageInPreview
+            ? min(r.width / image.size.width, r.height / image.size.height)
+            : max(r.width / image.size.width, r.height / image.size.height)
+        let drawW = image.size.width * scale
+        let drawH = image.size.height * scale
         let drawRect = NSRect(
             x: r.midX - drawW / 2,
             y: r.midY - drawH / 2,
@@ -821,6 +1081,12 @@ private class ThumbnailView: NSView {
             height: drawH
         )
         image.draw(in: drawRect, from: .zero, operation: .copy, fraction: 1.0)
+
+        if isDimmed {
+            // A zero-saturation fill in saturation mode keeps only luminosity.
+            NSColor.gray.setFill()
+            r.fill(using: .saturation)
+        }
 
         // White border
         NSColor.white.withAlphaComponent(0.4).setStroke()
@@ -843,6 +1109,9 @@ private class ThumbnailView: NSView {
             (NSPoint(x: r.maxX - pad - cornerD/2, y: r.maxY - pad - cornerD/2), "pin.fill"),
             (NSPoint(x: r.minX + pad + cornerD/2, y: r.minY + pad + cornerD/2), "pencil"),
         ]
+        #if !OFFLINE
+        cornerDefs.append((NSPoint(x: r.maxX - pad - cornerD/2, y: r.minY + pad + cornerD/2), "icloud.and.arrow.up"))
+        #endif
 
         var cornerRects: [NSRect] = []
         for (center, symbol) in cornerDefs {
@@ -872,6 +1141,9 @@ private class ThumbnailView: NSView {
             closeBtnRect  = cornerRects[0]
             pinBtnRect    = cornerRects[1]
             editBtnRect   = cornerRects[2]
+            #if !OFFLINE
+            uploadBtnRect = cornerRects[3]
+            #endif
         }
 
         // Center action buttons: Copy + Save
@@ -931,7 +1203,8 @@ private class ThumbnailView: NSView {
         dragStartScreenPoint = screenPoint(for: event)
         dismissDragOffset = 0
         let point = convert(event.locationInWindow, from: nil)
-        dragMode = actionButtonRect(containing: point) == nil ? .pending : .button
+        pressedButtonRect = actionButtonRect(containing: point)
+        dragMode = pressedButtonRect == nil ? .pending : .button
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -939,20 +1212,20 @@ private class ThumbnailView: NSView {
         let current = screenPoint(for: event)
 
         switch dragMode {
-        case .button, .exporting:
+        case .exporting:
             return
         case .dismissing:
             dismissDragOffset = max(0, (current.x - start.x) * dismissDirection)
             onDismissDragChanged?(dismissDragOffset)
             return
-        case .idle, .pending:
+        case .idle, .pending, .button:
             break
         }
 
         let dx = current.x - start.x
         let dy = current.y - start.y
         let distance = hypot(dx, dy)
-        guard distance > 4 else { return }
+        guard distance > (dragMode == .button ? 8 : 4) else { return }
 
         let directionalOffset = dx * dismissDirection
         let isEdgewardDismiss = directionalOffset > 6 && abs(dx) >= max(6, abs(dy) * 0.35)
@@ -982,22 +1255,27 @@ private class ThumbnailView: NSView {
         dragStartScreenPoint = nil
         let p = convert(event.locationInWindow, from: nil)
         defer { resetMouseDragState() }
+        // Releasing off a pressed button cancels the click, including body actions.
+        if let pressedButtonRect, actionButtonRect(containing: p) != pressedButtonRect { return }
 
         if closeBtnRect.contains(p)  { onClose?();  return }
         if pinBtnRect.contains(p)    { onPin?();    return }
         if editBtnRect.contains(p)   { onEdit?();   return }
+        #if !OFFLINE
+        if uploadBtnRect.contains(p) { onUpload?(); return }
+        #endif
         if copyBtnRect.contains(p)   { onCopy?();   return }
         if saveBtnRect.contains(p)   { onSave?();   return }
 
-        // Click anywhere else on thumbnail — dismiss
-        if isHovering { onClose?() }
+        // Click anywhere else on the thumbnail: the action chosen in Settings
+        if isHovering { onBodyClick?() }
     }
 
     override func scrollWheel(with event: NSEvent) {
         handleScrollDismiss(sample: Self.scrollDismissSample(from: event), isOverButton: false)
     }
 
-    private func handleScrollDismiss(sample: ScrollDismissSample, isOverButton: Bool?) {
+    func handleScrollDismiss(sample: ScrollDismissSample, isOverButton: Bool?) {
         guard sample.isTrackpadLike else { return }
 
         if sample.didBegin {
@@ -1028,7 +1306,9 @@ private class ThumbnailView: NSView {
             scrollDismissOffset += directionalDelta
             onDismissDragChanged?(scrollDismissOffset)
             scheduleScrollDismissEnd(after: scrollDismissFallbackDelay(for: sample))
-        } else if scrollDismissOffset > 0 {
+        } else if isScrollDismissing {
+            scrollDismissOffset = max(0, scrollDismissOffset + directionalDelta)
+            onDismissDragChanged?(scrollDismissOffset)
             scheduleScrollDismissEnd(after: scrollDismissFallbackDelay(for: sample))
         }
 
@@ -1059,16 +1339,20 @@ private class ThumbnailView: NSView {
 
     private func resetMouseDragState() {
         dragStartScreenPoint = nil
+        pressedButtonRect = nil
         dragMode = .idle
         dismissDragOffset = 0
     }
 
     private func screenPoint(for event: NSEvent) -> NSPoint {
-        window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+        window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
     }
 
     private func actionButtonRect(containing point: NSPoint) -> NSRect? {
         var rects = [closeBtnRect, pinBtnRect, editBtnRect, copyBtnRect, saveBtnRect]
+        #if !OFFLINE
+        rects.insert(uploadBtnRect, at: 3)
+        #endif
         return rects.first { !$0.isEmpty && $0.contains(point) }
     }
 
@@ -1131,13 +1415,15 @@ private class ThumbnailView: NSView {
         sample.hasGesturePhase ? 0.8 : 0.45
     }
 
-    private func finishScrollDismiss() {
+    func finishScrollDismiss() {
         scrollDismissEndTask?.cancel()
         scrollDismissEndTask = nil
         removeScrollDismissMonitors()
         guard scrollDismissOffset > 0 else {
+            let wasDismissing = isScrollDismissing
             isScrollDismissing = false
             scrollGestureStartedOnButton = false
+            if wasDismissing { onDismissDragCancelled?() }
             return
         }
         let offset = scrollDismissOffset

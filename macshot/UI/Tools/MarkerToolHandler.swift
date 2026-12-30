@@ -14,7 +14,7 @@ final class MarkerToolHandler: AnnotationToolHandler {
     private var shiftAnchor: NSPoint = .zero
 
     /// Cached OCR observations for the current selection, to avoid re-running OCR on every stroke.
-    private var cachedObservations: [RecognizedTextLine]?
+    private var cachedObservations: [OCRTextObservation]?
     private var cachedSelectionRect: NSRect = .zero
 
     var cursor: NSCursor? { nil }  // dot preview replaces system cursor in normal mode
@@ -178,9 +178,11 @@ final class MarkerToolHandler: AnnotationToolHandler {
         }
 
         Task { @MainActor [weak self, weak canvas] in
-            let observations = await Task.detached(priority: .userInitiated) {
-                VisionOCR.recognizeTextLines(in: cgImage)
-            }.value
+            let observations = await withCheckedContinuation { continuation in
+                VisionOCR.performTextRecognition(cgImage: cgImage) { observations, _ in
+                    continuation.resume(returning: observations)
+                }
+            }
             guard let self, let canvas else { return }
             self.cachedObservations = observations
             self.cachedSelectionRect = selectionRect
@@ -192,13 +194,13 @@ final class MarkerToolHandler: AnnotationToolHandler {
 
     private func applySmartSnap(
         annotation: Annotation,
-        observations: [RecognizedTextLine],
+        observations: [OCRTextObservation],
         strokeMinX: CGFloat, strokeMaxX: CGFloat, strokeY: CGFloat,
         selectionRect: NSRect,
         canvas: AnnotationCanvas
     ) {
         // Find the text line whose bounding box best overlaps with the stroke
-        var bestObservation: RecognizedTextLine?
+        var bestObservation: OCRTextObservation?
         var bestOverlap: CGFloat = 0
 
         for observation in observations {
@@ -280,14 +282,14 @@ final class MarkerToolHandler: AnnotationToolHandler {
             return
         }
 
-        Task { @MainActor [weak self] in
-            let observations = await Task.detached(priority: .userInitiated) {
-                VisionOCR.recognizeTextLines(in: cgImage)
-            }.value
-            guard let self else { return }
-            self.cachedObservations = observations
-            self.cachedSelectionRect = selectionRect
-            self.ocrInFlight = false
+        DispatchQueue.global(qos: .userInitiated).async {
+            VisionOCR.performTextRecognition(cgImage: cgImage) { [weak self] observations, _ in
+                DispatchQueue.main.async { [weak self] in
+                    self?.cachedObservations = observations
+                    self?.cachedSelectionRect = selectionRect
+                    self?.ocrInFlight = false
+                }
+            }
         }
     }
 

@@ -5,8 +5,10 @@ import Cocoa
 /// An empty string means the shortcut is disabled (None).
 enum ToolShortcutManager {
 
-    /// All configurable overlay shortcut actions with their default keys.
+    /// All configurable overlay and editor shortcut actions with their default keys.
     enum Action: String, CaseIterable {
+        // First so a user-assigned key on any later action wins a clash.
+        case select
         case pencil
         case arrow
         case line
@@ -22,8 +24,21 @@ enum ToolShortcutManager {
         case measure
         case loupe
         case moveSelection
+        static var availableActions: [Self] {
+            allCases.filter { action in
+                switch action {
+                case .adjustSelection, .translate: return false
+                default: return true
+                }
+            }
+        }
+
+        case adjustSelection
         case openInEditor
         case pin
+        #if !OFFLINE
+        case upload
+        #endif
         case copy
         case save
         case ocr
@@ -31,21 +46,12 @@ enum ToolShortcutManager {
         case beautify
         case invertColors
         case removeBackground
-        case undo
-        case redo
-
-        var isAnnotationTool: Bool {
-            switch self {
-            case .pencil, .arrow, .line, .rectangle, .ellipse, .marker, .text,
-                 .number, .censor, .highlight, .colorSampler, .stamp, .measure, .loupe:
-                return true
-            default:
-                return false
-            }
-        }
+        case translate
+        case crop
 
         var label: String {
             switch self {
+            case .select: return L("Select & Move")
             case .pencil: return L("Pencil")
             case .arrow: return L("Arrow")
             case .line: return L("Line")
@@ -61,8 +67,12 @@ enum ToolShortcutManager {
             case .measure: return L("Measure")
             case .loupe: return L("Loupe")
             case .moveSelection: return L("Move Selection")
+            case .adjustSelection: return L("Auto-Adjust Selection")
             case .openInEditor: return L("Open in Editor")
             case .pin: return L("Pin")
+            #if !OFFLINE
+            case .upload: return L("Upload")
+            #endif
             case .copy: return L("Copy")
             case .save: return L("Save")
             case .ocr: return L("OCR & QR")
@@ -70,13 +80,14 @@ enum ToolShortcutManager {
             case .beautify: return L("Beautify")
             case .invertColors: return L("Invert Colors")
             case .removeBackground: return L("Remove Background")
-            case .undo: return L("Undo")
-            case .redo: return L("Redo")
+            case .translate: return L("Translate")
+            case .crop: return L("Crop")
             }
         }
 
         var defaultKey: String {
             switch self {
+            case .select: return "v"
             case .pencil: return "p"
             case .arrow: return "a"
             case .line: return "l"
@@ -92,8 +103,12 @@ enum ToolShortcutManager {
             case .measure: return ""
             case .loupe: return ""
             case .moveSelection: return " "
+            case .adjustSelection: return "s"
             case .openInEditor: return "e"
             case .pin: return "f"
+            #if !OFFLINE
+            case .upload: return "u"
+            #endif
             case .copy: return ""
             case .save: return ""
             case .ocr: return ""
@@ -101,8 +116,7 @@ enum ToolShortcutManager {
             case .beautify: return ""
             case .invertColors: return ""
             case .removeBackground: return ""
-            case .undo: return ""
-            case .redo: return ""
+            case .translate, .crop: return ""
             }
         }
     }
@@ -129,20 +143,23 @@ enum ToolShortcutManager {
 
     /// Build a reverse lookup: character → ToolbarButtonAction.
     /// Cached and invalidated when shortcuts change.
-    static func lookupAction(for character: String) -> ToolbarButtonAction? {
+    static func lookupAction(for character: String, inEditor: Bool = false) -> ToolbarButtonAction? {
         if _cachedLookup == nil { rebuildCache() }
-        return _cachedLookup?[character]
+        if inEditor, !character.isEmpty, character == _cachedLookup?.cropKey {
+            return .tool(.crop)
+        }
+        return _cachedLookup?.shared[character]
     }
 
-    private static var _cachedLookup: [String: ToolbarButtonAction]?
+    private static var _cachedLookup: (shared: [String: ToolbarButtonAction], cropKey: String)?
 
     private static func rebuildCache() {
         var lookup: [String: ToolbarButtonAction] = [:]
-        for action in Action.allCases {
-            if action.isAnnotationTool { continue }
+        for action in Action.availableActions {
             let k = key(for: action)
             guard !k.isEmpty else { continue }
             switch action {
+            case .select: lookup[k] = .tool(.select)
             case .pencil: lookup[k] = .tool(.pencil)
             case .arrow: lookup[k] = .tool(.arrow)
             case .line: lookup[k] = .tool(.line)
@@ -158,8 +175,12 @@ enum ToolShortcutManager {
             case .measure: lookup[k] = .tool(.measure)
             case .loupe: lookup[k] = .tool(.loupe)
             case .moveSelection: lookup[k] = .moveSelection
+            case .adjustSelection: lookup[k] = .adjustSelection
             case .openInEditor: lookup[k] = .detach
             case .pin: lookup[k] = .pin
+            #if !OFFLINE
+            case .upload: lookup[k] = .upload
+            #endif
             case .copy: lookup[k] = .copy
             case .save: lookup[k] = .save
             case .ocr: lookup[k] = .ocr
@@ -167,11 +188,11 @@ enum ToolShortcutManager {
             case .beautify: lookup[k] = .beautify
             case .invertColors: lookup[k] = .invertColors
             case .removeBackground: lookup[k] = .removeBackground
-            case .undo: lookup[k] = .undo
-            case .redo: lookup[k] = .redo
+            case .translate: lookup[k] = .translate
+            case .crop: break // Editor-only; a shared binding still works in the capture overlay.
             }
         }
-        _cachedLookup = lookup
+        _cachedLookup = (lookup, key(for: .crop))
     }
 
     /// Display string for a key (for UI).
@@ -188,6 +209,7 @@ enum ToolShortcutManager {
         switch toolbarAction {
         case .tool(let tool):
             switch tool {
+            case .select: action = .select
             case .pencil: action = .pencil
             case .arrow: action = .arrow
             case .line: action = .line
@@ -206,6 +228,9 @@ enum ToolShortcutManager {
             }
         case .detach: action = .openInEditor
         case .pin: action = .pin
+        #if !OFFLINE
+        case .upload: action = .upload
+        #endif
         case .copy: action = .copy
         case .save: action = .save
         case .ocr: action = .ocr
@@ -213,10 +238,12 @@ enum ToolShortcutManager {
         case .beautify: action = .beautify
         case .invertColors: action = .invertColors
         case .removeBackground: action = .removeBackground
-        case .undo: action = .undo
-        case .redo: action = .redo
+        case .translate: action = .translate
+        case .undo: return EditorCommandShortcutManager.displayString(for: .undo)
+        case .redo: return EditorCommandShortcutManager.displayString(for: .redo)
         case .loupe: action = .loupe
         case .moveSelection: action = .moveSelection
+        case .adjustSelection: action = .adjustSelection
         default: action = nil
         }
 

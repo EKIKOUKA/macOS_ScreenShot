@@ -3,6 +3,45 @@ import UniformTypeIdentifiers
 
 extension OverlayView {
 
+    #if !OFFLINE
+    func showUploadConfirmPopover(anchorRect: NSRect, anchorView: NSView? = nil) {
+        if PopoverHelper.toggleClosedIfOpen() { return }
+
+        let current = UserDefaults.standard.bool(forKey: "uploadConfirmEnabled")
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 180, height: 32))
+
+        let toggle = NSButton(checkboxWithTitle: L("Confirm before upload"), target: nil, action: nil)
+        toggle.state = current ? .on : .off
+        toggle.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        toggle.sizeToFit()
+        toggle.frame.origin = NSPoint(x: 10, y: (32 - toggle.frame.height) / 2)
+        toggle.target = toggle  // self-target via associated handler
+        container.addSubview(toggle)
+
+        class ToggleHandler: NSObject {
+            @objc func toggled(_ sender: NSButton) {
+                UserDefaults.standard.set(sender.state == .on, forKey: "uploadConfirmEnabled")
+            }
+        }
+        let handler = ToggleHandler()
+        toggle.target = handler
+        toggle.action = #selector(ToggleHandler.toggled(_:))
+        objc_setAssociatedObject(toggle, "handler", handler, .OBJC_ASSOCIATION_RETAIN)
+
+        let size = NSSize(width: max(180, toggle.frame.width + 20), height: 32)
+        container.frame.size = size
+
+        if let anchor = anchorView {
+            PopoverHelper.show(
+                container, size: size, relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+        } else {
+            PopoverHelper.showAtPoint(
+                container, size: size, at: NSPoint(x: anchorRect.maxX + 4, y: anchorRect.midY),
+                in: self, preferredEdge: .maxX)
+        }
+    }
+    #endif
+
     func showRedactTypePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
         if PopoverHelper.toggleClosedIfOpen() { return }
         let types = AutoRedactor.redactTypeNames
@@ -31,6 +70,76 @@ extension OverlayView {
             PopoverHelper.showAtPoint(
                 picker, size: size, at: NSPoint(x: anchorRect.maxX + 4, y: anchorRect.midY),
                 in: self, preferredEdge: .maxX)
+        }
+    }
+
+    func showTranslatePopover(anchorRect: NSRect, anchorView: NSView? = nil) {
+        if PopoverHelper.toggleClosedIfOpen() { return }
+        let languages = TranslationService.availableLanguages
+        let currentCode = TranslationService.targetLanguage
+
+        let showPopover: ([String: Bool]?) -> Void = { [weak self] appleAvailability in
+            guard let self = self else { return }
+            // When Apple Translation is active, only show installed languages
+            let filteredLanguages: [(code: String, name: String)]
+            if let avail = appleAvailability {
+                filteredLanguages = languages.filter { avail[$0.code] == true }
+            } else {
+                filteredLanguages = languages
+            }
+            let picker = ListPickerView()
+            let pickerW: CGFloat = 220
+            picker.frame.size.width = pickerW
+            picker.items = filteredLanguages.map { lang in
+                return .init(title: lang.name, isSelected: lang.code == currentCode,
+                             isEnabled: true, subtitle: nil)
+            }
+            picker.onSelect = { [weak self] idx in
+                let newCode = filteredLanguages[idx].code
+                TranslationService.targetLanguage = newCode
+                PopoverHelper.dismiss()
+                if let self = self, self.translateEnabled {
+                    self.performTranslate(targetLang: newCode)
+                }
+                self?.needsDisplay = true
+            }
+
+            let contentH = picker.frame.height
+            let maxH: CGFloat = 350
+            let popoverSize = NSSize(width: pickerW, height: min(maxH, contentH))
+
+            let scrollView = NSScrollView(frame: NSRect(origin: .zero, size: popoverSize))
+            scrollView.hasVerticalScroller = true
+            scrollView.hasHorizontalScroller = false
+            scrollView.autohidesScrollers = false
+            scrollView.scrollerStyle = .overlay
+            scrollView.drawsBackground = false
+            scrollView.borderType = .noBorder
+            scrollView.documentView = picker
+
+            if let anchor = anchorView {
+                PopoverHelper.show(
+                    scrollView, size: popoverSize, relativeTo: anchor.bounds, of: anchor,
+                    preferredEdge: .maxY)
+            } else {
+                PopoverHelper.showAtPoint(
+                    scrollView, size: popoverSize,
+                    at: NSPoint(x: anchorRect.maxX + 4, y: anchorRect.midY),
+                    in: self, preferredEdge: .maxX)
+            }
+
+            DispatchQueue.main.async {
+                picker.scrollToSelected()
+            }
+        }
+
+        // If Apple Translation is selected, check which languages are installed
+        if #available(macOS 15.0, *), TranslationService.provider == .apple {
+            TranslationService.checkAppleLanguageAvailability { availability in
+                showPopover(availability)
+            }
+        } else {
+            showPopover(nil)
         }
     }
 
@@ -192,7 +301,7 @@ extension OverlayView {
                 super.init()
             }
             @objc func changed(_ sender: NSPopUpButton) {
-                let values = ["editor", "finder", "clipboard"]
+                let values = ["editor", "finder", "clipboard", "save"]
                 overlayView?.sessionRecordingOnStop = values[sender.indexOfSelectedItem]
             }
         }
@@ -204,12 +313,13 @@ extension OverlayView {
 
         // When done popup
         let whenDonePopup = NSPopUpButton()
-        whenDonePopup.addItems(withTitles: [L("Open editor"), L("Show in Finder"), L("Copy to clipboard")])
+        whenDonePopup.addItems(withTitles: [L("Open editor"), L("Show in Finder"), L("Copy to clipboard"), L("Save + copy to clipboard")])
         whenDonePopup.controlSize = .small
         whenDonePopup.font = NSFont.systemFont(ofSize: 11)
         switch effectiveOnStop {
         case "finder": whenDonePopup.selectItem(at: 1)
         case "clipboard": whenDonePopup.selectItem(at: 2)
+        case "save": whenDonePopup.selectItem(at: 3)
         default: whenDonePopup.selectItem(at: 0)
         }
 
@@ -218,6 +328,36 @@ extension OverlayView {
         whenDonePopup.action = #selector(WhenDoneHandler.changed(_:))
         objc_setAssociatedObject(
             whenDonePopup, "handler", whenDoneHandler, .OBJC_ASSOCIATION_RETAIN)
+
+        // Delay popup
+        let delayPopup = NSPopUpButton()
+        delayPopup.controlSize = .small
+        delayPopup.font = NSFont.systemFont(ofSize: 11)
+        let delayOptions = [0, 3, 5, 10, 30]
+        for s in delayOptions {
+            delayPopup.addItem(withTitle: s == 0 ? L("None") : String(format: L("%d seconds"), s))
+        }
+        let effectiveDelay = sessionRecordingDelay ?? UserDefaults.standard.integer(forKey: "captureDelaySeconds")
+        if let idx = delayOptions.firstIndex(of: effectiveDelay) {
+            delayPopup.selectItem(at: idx)
+        }
+
+        class DelayHandler: NSObject {
+            weak var overlayView: OverlayView?
+            let options: [Int]
+            init(overlayView: OverlayView?, options: [Int]) {
+                self.overlayView = overlayView
+                self.options = options
+                super.init()
+            }
+            @objc func changed(_ sender: NSPopUpButton) {
+                overlayView?.sessionRecordingDelay = options[sender.indexOfSelectedItem]
+            }
+        }
+        let delayHandler = DelayHandler(overlayView: self, options: delayOptions)
+        delayPopup.target = delayHandler
+        delayPopup.action = #selector(DelayHandler.changed(_:))
+        objc_setAssociatedObject(delayPopup, "handler", delayHandler, .OBJC_ASSOCIATION_RETAIN)
 
         // Hide HUD checkbox
         let effectiveHideHUD = sessionHideRecordingHUD ?? UserDefaults.standard.bool(forKey: "hideRecordingHUD")
@@ -240,6 +380,7 @@ extension OverlayView {
 
         addRow(label: L("FPS:"), control: fpsPopup)
         addRow(label: L("When done:"), control: whenDonePopup)
+        addRow(label: L("Delay:"), control: delayPopup)
         addRow(label: "", control: hideHUDCheck)
 
         // Webcam settings (only when webcam is enabled)
@@ -267,7 +408,9 @@ extension OverlayView {
                 init(overlayView: OverlayView?) { self.overlayView = overlayView; super.init() }
                 @objc func changed(_ sender: NSSegmentedControl) {
                     let values = ["bottomLeft", "bottomRight", "topLeft", "topRight"]
-                    UserDefaults.standard.set(values[sender.selectedSegment], forKey: "webcamPosition")
+                    if let position = WebcamPosition(rawValue: values[sender.selectedSegment]) {
+                        WebcamPlacement.saveCorner(position)
+                    }
                     overlayView?.updateWebcamSetupPreview()
                 }
             }
@@ -443,5 +586,31 @@ extension OverlayView {
                 at: NSPoint(x: anchorRect.midX, y: anchorRect.midY),
                 in: self, preferredEdge: .maxY)
         }
+    }
+
+    func performTranslate(targetLang: String) {
+        guard state == .selected, let screenshot = screenshotImage else { return }
+        annotations.removeAll { $0.tool == .translateOverlay }
+        isTranslating = true
+        needsDisplay = true
+
+        TranslateOverlay.translate(
+            screenshot: screenshot, selectionRect: selectionRect, captureDrawRect: captureDrawRect,
+            targetLang: targetLang,
+            onError: { [weak self] msg in
+                self?.isTranslating = false
+                self?.showOverlayError(msg)
+                self?.needsDisplay = true
+            },
+            completion: { [weak self] anns in
+                guard let self = self else { return }
+                self.isTranslating = false
+                self.annotations.removeAll { $0.tool == .translateOverlay }
+                self.annotations.append(contentsOf: anns)
+                self.undoStack.append(contentsOf: anns.map { .added($0) })
+                self.redoStack.removeAll()
+                self.needsDisplay = true
+            }
+        )
     }
 }

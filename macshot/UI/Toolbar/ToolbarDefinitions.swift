@@ -22,10 +22,14 @@ enum ToolbarButtonAction {
     case beautifyStyle
     case cancel
     case moveSelection
+    case adjustSelection
     case delayCapture
+    case upload
+    case share
     case removeBackground
     case invertColors
     case loupe
+    case translate
     case record  // enters recording mode (shows recording toolbar)
     case startRecord  // actually starts recording
     case stopRecord
@@ -53,12 +57,16 @@ struct ToolbarButton {
 }
 
 enum ToolbarCustomAction: Int {
+    #if !OFFLINE
+    case upload = 1001
+    #endif
     case pin = 1002
     case ocr = 1003
     case beautify = 1004
     case removeBackground = 1005
     case autoRedact = 1006
     case reserved1007 = 1007
+    case translate = 1008
     case record = 1009
     case scrollCapture = 1010
     case invertColors = 1011
@@ -66,10 +74,15 @@ enum ToolbarCustomAction: Int {
     case effects = 1013
 
     static var allKnownActions: [ToolbarCustomAction] {
-        [
+        var actions: [ToolbarCustomAction] = []
+        #if !OFFLINE
+        actions.append(.upload)
+        #endif
+        actions.append(contentsOf: [
             .pin, .ocr, .beautify, .removeBackground, .autoRedact, .reserved1007,
             .record, .scrollCapture, .invertColors, .openEditor, .effects,
-        ]
+        ])
+        return actions
     }
 
     static var bottomToolbarActions: [ToolbarCustomAction] {
@@ -77,7 +90,12 @@ enum ToolbarCustomAction: Int {
     }
 
     static var rightToolbarActions: [ToolbarCustomAction] {
-        [.openEditor, .pin, .ocr, .scrollCapture, .record]
+        var actions: [ToolbarCustomAction] = [.openEditor]
+        #if !OFFLINE
+        actions.append(.upload)
+        #endif
+        actions.append(contentsOf: [.pin, .ocr, .scrollCapture, .record])
+        return actions
     }
 
     static var bottomSettingsActions: [ToolbarCustomAction] {
@@ -85,22 +103,31 @@ enum ToolbarCustomAction: Int {
     }
 
     static var rightSettingsActions: [ToolbarCustomAction] {
-        [.openEditor, .pin, .ocr, .autoRedact, .record, .scrollCapture]
+        var actions: [ToolbarCustomAction] = []
+        #if !OFFLINE
+        actions.append(.upload)
+        #endif
+        actions.append(contentsOf: [.openEditor, .pin, .ocr, .autoRedact, .record, .scrollCapture])
+        return actions
     }
 
     var settingsLabel: String {
         switch self {
-            case .pin: return L("Pin (floating window)")
-            case .ocr: return L("OCR & QR")
-            case .beautify: return L("Beautify")
-            case .removeBackground: return L("Remove Background")
-            case .autoRedact: return L("Auto-Redact sensitive data")
-            case .reserved1007: return ""
-            case .record: return L("Record screen")
-            case .scrollCapture: return L("Scroll Capture")
-            case .openEditor: return L("Open in Editor Window")
-            case .invertColors: return L("Invert Colors")
-            case .effects: return L("Adjust (Image Effects)")
+        #if !OFFLINE
+        case .upload: return L("Upload")
+        #endif
+        case .pin: return L("Pin (floating window)")
+        case .ocr: return L("OCR & QR")
+        case .beautify: return L("Beautify")
+        case .removeBackground: return L("Remove Background")
+        case .autoRedact: return L("Auto-Redact sensitive data")
+        case .reserved1007: return ""
+        case .translate: return L("Translate")
+        case .record: return L("Record screen")
+        case .scrollCapture: return L("Scroll Capture")
+        case .invertColors: return L("Invert Colors")
+        case .openEditor: return L("Open in Editor Window")
+        case .effects: return L("Adjust (Image Effects)")
         }
     }
 
@@ -112,54 +139,65 @@ enum ToolbarCustomAction: Int {
         isEditorMode: Bool = false
     ) -> ToolbarButton? {
         switch self {
-            case .pin:
-                return ToolbarButton(action: .pin, sfSymbol: "pin.fill", tooltip: L("Pin"))
-            case .ocr:
-                return ToolbarButton(action: .ocr, sfSymbol: "doc.text.viewfinder", tooltip: L("OCR & QR"))
-            case .beautify:
-                var button = ToolbarButton(action: .beautify, sfSymbol: "sparkles", tooltip: L("Beautify"))
-                if beautifyEnabled {
-                    button.tintColor = NSColor(calibratedRed: 1.0, green: 0.8, blue: 0.2, alpha: 1.0)
-                }
-                return button
-            case .removeBackground:
-                if #available(macOS 14.0, *) {
-                    return ToolbarButton(
-                        action: .removeBackground,
-                        sfSymbol: "person.crop.circle.dashed",
-                        tooltip: L("Remove Background")
-                    )
-                }
-                return nil
-            case .autoRedact, .reserved1007:
-                return nil
-            case .record:
-                guard !isEditorMode else { return nil }
-                var button = ToolbarButton(action: .record, sfSymbol: "video.fill", tooltip: L("Record"))
-                button.tintColor = ToolbarLayout.iconColor
-                return button
-            case .scrollCapture:
-                guard !isRecording && !isEditorMode else { return nil }
-                return ToolbarButton(action: .scrollCapture, sfSymbol: "scroll", tooltip: L("Scroll Capture"))
-            case .openEditor:
-                guard !isEditorMode else { return nil }
+        #if !OFFLINE
+        case .upload:
+            var button = ToolbarButton(action: .upload, sfSymbol: "icloud.and.arrow.up", tooltip: L("Upload"))
+            button.hasContextMenu = true
+            return button
+        #endif
+        case .pin:
+            return ToolbarButton(action: .pin, sfSymbol: "pin.fill", tooltip: L("Pin"))
+        case .ocr:
+            return ToolbarButton(action: .ocr, sfSymbol: "doc.text.viewfinder", tooltip: L("OCR & QR"))
+        case .beautify:
+            var button = ToolbarButton(action: .beautify, sfSymbol: "sparkles", tooltip: L("Beautify"))
+            if beautifyEnabled {
+                let enabledColor = NSColor(calibratedRed: 1.0, green: 0.8, blue: 0.2, alpha: 1.0)
+                button.tintColor = enabledColor
+                button.selectedTintColor = enabledColor
+            }
+            return button
+        case .removeBackground:
+            if #available(macOS 14.0, *) {
                 return ToolbarButton(
-                    action: .detach,
-                    sfSymbol: "arrow.up.forward.app",
-                    tooltip: L("Open in Editor Window")
+                    action: .removeBackground,
+                    sfSymbol: "person.crop.circle.dashed",
+                    tooltip: L("Remove Background")
                 )
-            case .invertColors:
-                return ToolbarButton(
-                    action: .invertColors,
-                    sfSymbol: "circle.righthalf.filled.inverse",
-                    tooltip: L("Invert Colors")
-                )
-            case .effects:
-                var button = ToolbarButton(action: .effects, sfSymbol: "slider.horizontal.3", tooltip: L("Adjust"))
-                if effectsActive {
-                    button.tintColor = NSColor(calibratedRed: 1.0, green: 0.8, blue: 0.2, alpha: 1.0)
-                }
-                return button
+            }
+            return nil
+        case .autoRedact, .reserved1007:
+            return nil
+        case .translate:
+            var button = ToolbarButton(action: .translate, sfSymbol: "translate", tooltip: L("Translate"))
+            button.isSelected = translateEnabled
+            button.hasContextMenu = true
+            return button
+        case .record:
+            guard !isEditorMode else { return nil }
+            var button = ToolbarButton(action: .record, sfSymbol: "video.fill", tooltip: L("Record"))
+            button.tintColor = ToolbarLayout.iconColor
+            return button
+        case .scrollCapture:
+            guard !isRecording && !isEditorMode else { return nil }
+            return ToolbarButton(action: .scrollCapture, sfSymbol: "scroll", tooltip: L("Scroll Capture"))
+        case .invertColors:
+            return ToolbarButton(
+                action: .invertColors,
+                sfSymbol: "circle.righthalf.filled.inverse",
+                tooltip: L("Invert Colors")
+            )
+        case .openEditor:
+            guard !isEditorMode else { return nil }
+            return ToolbarButton(
+                action: .detach, sfSymbol: "arrow.up.forward.app",
+                tooltip: L("Open in Editor Window"))
+        case .effects:
+            var button = ToolbarButton(action: .effects, sfSymbol: "slider.horizontal.3", tooltip: L("Adjust"))
+            if effectsActive {
+                button.tintColor = NSColor(calibratedRed: 1.0, green: 0.8, blue: 0.2, alpha: 1.0)
+            }
+            return button
         }
     }
 }
@@ -201,28 +239,142 @@ enum ToolbarActionPreferences {
     }
 }
 
+/// Toolbar, popover and HUD color scheme (Settings > Appearance > Toolbar appearance).
+/// A missing default stays dark so existing installs keep their look.
+enum HUDAppearance: String, CaseIterable {
+    case dark
+    case light
+    case system
+
+    static let defaultsKey = "hudAppearance"
+
+    static var current: HUDAppearance {
+        HUDAppearance(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .dark
+    }
+
+    var settingsTitle: String {
+        switch self {
+        case .dark: return L("Dark")
+        case .light: return L("Light")
+        case .system: return L("Follow System")
+        }
+    }
+
+    /// Dark and light are fixed. System picks between them from the supplied appearance.
+    func resolved(using appearance: NSAppearance) -> HUDAppearance {
+        switch self {
+        case .dark: return .dark
+        case .light: return .light
+        case .system:
+            return appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? .light : .dark
+        }
+    }
+
+    /// Dark or light. Only `.system` reads the app's effective appearance, so the
+    /// fixed modes never touch `NSApp` (nil in headless tests).
+    var resolved: HUDAppearance {
+        guard self == .system, let app = NSApp else { return self == .light ? .light : .dark }
+        return resolved(using: app.effectiveAppearance)
+    }
+}
+
+/// Posts `.toolbarColorsDidChange` when the system switches between light and
+/// dark while the toolbar follows it, so open chrome repaints. Observes
+/// `NSApp.effectiveAppearance` with KVO; the token is released with the owner.
+final class HUDSystemAppearanceObserver {
+    private var observation: NSKeyValueObservation?
+    private var systemIsLight: Bool
+
+    init(application: NSApplication) {
+        systemIsLight = HUDAppearance.system.resolved(using: application.effectiveAppearance) == .light
+        observation = application.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in
+                self?.systemAppearanceMayHaveChanged()
+            }
+        }
+    }
+
+    private func systemAppearanceMayHaveChanged() {
+        guard let app = NSApp else { return }
+        let isLight = HUDAppearance.system.resolved(using: app.effectiveAppearance) == .light
+        guard isLight != systemIsLight else { return }
+        systemIsLight = isLight
+        guard HUDAppearance.current == .system else { return }
+        NotificationCenter.default.post(name: .toolbarColorsDidChange, object: nil)
+    }
+}
+
 class ToolbarLayout {
-    // Default theme colors (Flameshot purple style)
+
+    // Default toolbar colors
     static let defaultAccentColor = NSColor(calibratedRed: 0.00, green: 0.48, blue: 1.00, alpha: 1.0)
     static let defaultIconColor = NSColor.white
     static let defaultBgColor = NSColor(white: 0.12, alpha: 1.0)
+    /// Fixed light HUD. Stored theme colors stay put, so a saved dark theme is still there in Dark mode.
+    static let lightBgColor = NSColor(white: 0.96, alpha: 1.0)
+    static let lightIconColor = NSColor(white: 0.15, alpha: 1.0)
 
-    // Classic theme is fixed; user theme customization is disabled.
     static var accentColor: NSColor { defaultAccentColor }
-    static var iconColor: NSColor { defaultIconColor }
-    static var bgColor: NSColor { defaultBgColor }
+    static var storedIconColor: NSColor { defaultIconColor }
+    static var storedBgColor: NSColor { defaultBgColor }
+
+    /// Colors chrome should paint for the current setting and a specific system appearance.
+    static func colors(using systemAppearance: NSAppearance) -> (background: NSColor, icon: NSColor) {
+        palette(for: HUDAppearance.current.resolved(using: systemAppearance))
+    }
+
+    private static func palette(for resolved: HUDAppearance) -> (background: NSColor, icon: NSColor) {
+        switch resolved {
+        case .light:
+            return (lightBgColor, lightIconColor)
+        case .dark, .system:
+            return (storedBgColor, storedIconColor)
+        }
+    }
+
+    /// True while the fixed light palette is in effect (Light, or Follow System in light mode).
+    /// Chrome that keeps hardcoded dark-palette details uses this to switch only in light mode,
+    /// so the dark look stays exactly as it was.
+    static var usesLightPalette: Bool { HUDAppearance.current.resolved == .light }
+
+    static var iconColor: NSColor { palette(for: HUDAppearance.current.resolved).icon }
+    static var bgColor: NSColor { palette(for: HUDAppearance.current.resolved).background }
     static var handleColor: NSColor { accentColor }
     static let cornerRadius: CGFloat = 6
 
-    /// Appearance matching the toolbar background brightness.
-    /// Dark background → `.darkAqua`, light background → `.aqua`.
-    static var appearance: NSAppearance? {
-        let color = bgColor.usingColorSpace(.deviceRGB) ?? bgColor
+    /// Save accent color to UserDefaults.
+    static func saveAccentColor(_ color: NSColor) {
+        if let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) {
+            UserDefaults.standard.set(data, forKey: "toolbarAccentColor")
+        }
+    }
+
+    /// Save icon color to UserDefaults.
+    static func saveIconColor(_ color: NSColor) {
+        if let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) {
+            UserDefaults.standard.set(data, forKey: "toolbarIconColor")
+        }
+    }
+
+    /// Appearance matching a toolbar background. Dark background → `.darkAqua`, light background → `.aqua`.
+    static func appearance(matching color: NSColor) -> NSAppearance? {
+        let color = color.usingColorSpace(.deviceRGB) ?? color
         var brightness: CGFloat = 0
         color.getHue(nil, saturation: nil, brightness: &brightness, alpha: nil)
         return NSAppearance(named: brightness > 0.5 ? .aqua : .darkAqua)
     }
 
+    /// Appearance matching the effective toolbar background brightness.
+    static var appearance: NSAppearance? {
+        appearance(matching: bgColor)
+    }
+
+    /// Save background color to UserDefaults.
+    static func saveBgColor(_ color: NSColor) {
+        if let data = try? NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: false) {
+            UserDefaults.standard.set(data, forKey: "toolbarBgColor")
+        }
+    }
 
     /// Reset all colors to defaults.
     static func resetColors() {
@@ -233,7 +385,7 @@ class ToolbarLayout {
 
     // Bottom toolbar items (drawing tools + colors + undo/redo + processing actions)
     static func bottomButtons(
-        selectedTool: AnnotationTool, selectedColor: NSColor, beautifyEnabled: Bool = false,
+        selectedTool: AnnotationTool?, selectedColor: NSColor, beautifyEnabled: Bool = false,
         beautifyStyleIndex: Int = 0, hasAnnotations: Bool = false, isRecording: Bool = false,
         effectsActive: Bool = false
     ) -> [ToolbarButton] {
@@ -245,7 +397,7 @@ class ToolbarLayout {
         // Get enabled tools from UserDefaults — migrate: only add tools that are brand-new.
         // Track introduced tools in `knownToolRawValues` so user-disabled tools are never re-enabled.
         let allKnownToolRawValues = AnnotationTool.allCases
-            .filter { $0 != .select && $0 != .translateOverlay }
+            .filter { $0 != .translateOverlay }
             .map { $0.rawValue }
         var enabledRawValues = UserDefaults.standard.array(forKey: "enabledTools") as? [Int]
         let knownToolRawValues = UserDefaults.standard.array(forKey: "knownToolRawValues") as? [Int]
@@ -266,6 +418,7 @@ class ToolbarLayout {
         }
 
         let tools: [(AnnotationTool, String, String)] = [
+            (.select, "cursorarrow", L("Select & Move")),
             (.pencil, "scribble", L("Pencil (Draw)")),
             (.line, "line.diagonal", L("Line")),
             (.arrow, "arrow.up.right", L("Arrow")),
@@ -275,14 +428,14 @@ class ToolbarLayout {
                 if #available(macOS 14.0, *) { return "highlighter" }
                 return "paintbrush.pointed.fill"
             }(), L("Marker")),
-            (.text, "textformat", L("Text")),
+            (.text, "_custom.text", L("Text")),
             (.number, "1.circle.fill", L("Number")),
             (.pixelate, "_custom.checkerboard", L("Censor (Pixelate / Blur / Solid)")),
             (.highlight, "sun.max", L("Highlight (Spotlight)")),
             (.loupe, "magnifyingglass", L("Magnify (Loupe)")),
             (.stamp, "face.smiling", L("Stamp / Emoji")),
             (.colorSampler, "eyedropper", L("Color Picker")),
-            (.measure, "ruler", L("Measure (px)")),
+            (.measure, "ruler", L("Measure")),
         ]
 
         for (tool, symbol, tip) in tools {
@@ -405,7 +558,7 @@ class ToolbarLayout {
 
         let enabledActions = ToolbarActionPreferences.enabledRawValuesAfterMigration()
 
-        // Cancel and move-selection are not shown in the editor window.
+        // Cancel, move-selection, editor — not shown in editor window
         if !isEditorMode {
             buttons.append(
                 ToolbarButton(action: .cancel, sfSymbol: "xmark", tooltip: L("Cancel")))
