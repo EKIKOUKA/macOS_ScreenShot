@@ -310,12 +310,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // thread so it can't delay launch.
         LaunchCleanup.runAll()
 
-        // Force-init the history singleton so its launch-time orphan
-        // prune runs even if the user doesn't take a screenshot this
-        // session. Without this, the prune only fires the first time
-        // something references ScreenshotHistory.shared.
-        _ = ScreenshotHistory.shared
-
         setupMainMenu()
         setupStatusBar()
         DistributedNotificationCenter.default().addObserver(
@@ -622,7 +616,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MediaExportCoordinator.shared.hasActiveJobs || ScreenshotHistory.shared.hasPendingWrites,
+        terminationCoordinator.request(hasActiveWork: recordingEngine != nil || MediaExportCoordinator.shared.hasActiveJobs,
             drain: { [weak self] in
                 if let self, let engine = self.recordingEngine {
                     self.terminatingAfterRecording = true
@@ -632,7 +626,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
                 await MediaExportCoordinator.shared.waitUntilIdle()
-                await ScreenshotHistory.shared.waitUntilIdle()
             }, terminate: { sender.terminate(nil) })
     }
 
@@ -891,24 +884,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(makeCaptureMenuItem(itemID))
         }
 
-        // Capture Delay submenu
-        let delayItem = NSMenuItem(title: L("Capture Delay"), action: nil, keyEquivalent: "")
-        delayItem.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
-        delayItem.keepImageVisible()
-        let delaySubmenu = NSMenu()
-        delaySubmenu.autoenablesItems = false
-        let currentDelay = UserDefaults.standard.integer(forKey: "captureDelaySeconds")
-        for seconds in [0, 3, 5, 10, 30] {
-            let title = seconds == 0 ? L("None") : String(format: L("%d seconds"), seconds)
-            let item = NSMenuItem(title: title, action: #selector(setDelaySeconds(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = seconds
-            item.state = seconds == currentDelay ? .on : .off
-            delaySubmenu.addItem(item)
-        }
-        delayItem.submenu = delaySubmenu
-        menu.addItem(delayItem)
-
         menu.addItem(NSMenuItem.separator())
 
         let recordAreaItem = NSMenuItem(title: L("Record Area"), action: #selector(recordArea), keyEquivalent: "")
@@ -1052,7 +1027,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private var pendingFullScreen: Bool = false
     private var pendingFullScreenRecord: Bool = false
-    private var pendingFullScreenRecordAutoStart: Bool = false
     private var pendingOCRMode: Bool = false
     private var pendingTranslateOverlayMode: Bool = false
     private var pendingTranslateOverlayLang: String?
@@ -1274,20 +1248,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func beginRecordFullScreen(fromMenu: Bool) {
         guard prepareToStartCapture() else { return }
         pendingFullScreenRecord = true
-        if UserDefaults.standard.integer(forKey: "captureDelaySeconds") > 0 {
-            pendingFullScreenRecordAutoStart = true
-        }
         startCapture(fromMenu: fromMenu)
-    }
-
-    @objc private func setDelaySeconds(_ sender: NSMenuItem) {
-        UserDefaults.standard.set(sender.tag, forKey: "captureDelaySeconds")
-        // Update checkmarks
-        if let menu = sender.menu {
-            for item in menu.items {
-                item.state = item.tag == sender.tag ? .on : .off
-            }
-        }
     }
 
     /// Whether a new capture can start right now. The `begin*` entry points set
@@ -1297,10 +1258,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// capture — e.g. a stranded `pendingOCRMode` makes a later screenshot spawn
     /// an unexpected OCR window (issue #276). So each `begin*` checks
     /// `prepareToStartCapture()` FIRST and only sets its flag when a capture will
-    /// actually run. We must not clear the flags inside `startCapture`'s
-    /// `!isCapturing` guard, because during a delay-capture countdown
-    /// `isCapturing` is already true and the pending mode belongs to that
-    /// accepted (not-yet-consumed) capture.
+    /// actually run.
     private var canStartCapture: Bool {
         !isCapturing && recordingEngine == nil
     }
@@ -1376,99 +1334,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             for tc in thumbnailControllers { tc.hideWindow() }
         }
 
-        let delay = UserDefaults.standard.integer(forKey: "captureDelaySeconds")
-        trace?.mark("capture delay read delay=\(delay)")
-
-        if delay > 0 {
-            captureTimingTrace?.mark("showPreCaptureCountdown requested")
-            showPreCaptureCountdown(seconds: delay)
-            return
-        }
-
         performCapture(fromMenu: fromMenu)
-    }
-
-    private func showPreCaptureCountdown(seconds: Int) {
-        // No display to show a countdown on (all asleep, or headless).
-        guard let screen = NSScreen.preferred else { return }
-        let size = NSSize(width: 140, height: 140)
-        let origin = NSPoint(
-            x: screen.frame.midX - size.width / 2,
-            y: screen.frame.midY - size.height / 2
-        )
-
-        let window = NSWindow(
-            contentRect: NSRect(origin: origin, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.level = .floating
-        window.hasShadow = false
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-        let countdownView = CountdownView(frame: NSRect(origin: .zero, size: size))
-        countdownView.remaining = seconds
-        window.contentView = countdownView
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        delayCountdownWindow = window
-
-        // Listen for Escape to cancel countdown — use both local and global monitors
-        // Local catches keys when macshot is active; global catches when another app has focus
-        delayEscMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                self?.cancelPreCaptureCountdown()
-                return nil
-            }
-            return event
-        }
-
-        var remaining = seconds
-        delayTimer?.invalidate()
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] timer in
-            remaining -= 1
-            if remaining <= 0 {
-                timer.invalidate()
-                self?.delayTimer = nil
-                self?.delayCountdownWindow?.orderOut(nil)
-                self?.delayCountdownWindow = nil
-                self?.removeDelayEscMonitors()
-                self?.performCapture(fromMenu: false)
-            } else {
-                countdownView.remaining = remaining
-                countdownView.needsDisplay = true
-            }
-        }
-        // Menus run the main loop in event-tracking mode. A default-mode
-        // timer freezes precisely when the user wants to capture a menu.
-        delayTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func removeDelayEscMonitors() {
         if let m = delayEscMonitor { NSEvent.removeMonitor(m); delayEscMonitor = nil }
-    }
-
-    private func cancelPreCaptureCountdown() {
-        delayTimer?.invalidate()
-        delayTimer = nil
-        delayCountdownWindow?.orderOut(nil)
-        delayCountdownWindow = nil
-        removeDelayEscMonitors()
-        isCapturing = false
-        pendingRecordMode = false
-        pendingFullScreen = false
-        pendingFullScreenRecord = false
-        pendingFullScreenRecordAutoStart = false
-        pendingOCRMode = false
-        pendingTranslateOverlayMode = false
-        pendingTranslateOverlayLang = nil
-        pendingQuickCaptureMode = false
-        pendingScrollCaptureMode = false
-        pendingRestoreLastArea = false
     }
 
     private func performCapture(fromMenu: Bool) {
@@ -1518,9 +1388,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         pendingRecordMode = false
         let didApplyFullScreenRecord = pendingFullScreenRecord
-        let didApplyFullScreenRecordAutoStart = pendingFullScreenRecordAutoStart
         let didApplyFullScreen = pendingFullScreen
-        pendingFullScreenRecordAutoStart = false
         pendingOCRMode = false
         pendingTranslateOverlayMode = false
         pendingTranslateOverlayLang = nil
@@ -1551,7 +1419,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                         mouseScreen: mouseScreen,
                         applyFullScreen: didApplyFullScreen,
                         applyFullScreenRecord: didApplyFullScreenRecord,
-                        autoStartRecord: didApplyFullScreenRecordAutoStart,
                         markInteractive: isFirst)
                     // Showing a later display makes it key; keep the keyboard
                     // on the display the user is working on.
@@ -1583,7 +1450,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                         mouseScreen: mouseScreen,
                         applyFullScreen: didApplyFullScreen,
                         applyFullScreenRecord: didApplyFullScreenRecord,
-                        autoStartRecord: didApplyFullScreenRecordAutoStart,
                         markInteractive: false)
                     // Only overlays that are actually showing a capture may take focus.
                     self.refocusOverlay(among: controllers,
@@ -1595,8 +1461,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     controllers: controllers,
                     mouseScreen: mouseScreen,
                     applyFullScreen: didApplyFullScreen,
-                    applyFullScreenRecord: didApplyFullScreenRecord,
-                    autoStartRecord: didApplyFullScreenRecordAutoStart)
+                    applyFullScreenRecord: didApplyFullScreenRecord)
             }
         }
     }
@@ -1621,7 +1486,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         mouseScreen: NSScreen?,
         applyFullScreen: Bool,
         applyFullScreenRecord: Bool,
-        autoStartRecord: Bool,
         markInteractive: Bool = true
     ) {
         if captures.isEmpty {
@@ -1656,9 +1520,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if applyFullScreenRecord && isMouseScreen {
                 controller.enterRecordingMode()
-                if autoStartRecord {
-                    controller.autoStartRecording()
-                }
             }
         }
 
@@ -2845,12 +2706,6 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         }
     }
 
-    func overlayDidBeginOCR(_ controller: OverlayWindowController) -> (() -> Bool)? {
-        let sessionID = captureSessionID
-        dismissOverlays(refocusPreviousApp: true)
-        return { [weak self] in self?.captureSessionID == sessionID }
-    }
-
     func overlayDidRequestOCR(_ controller: OverlayWindowController, result: OCRScanResult, image: NSImage?) {
         // OCR & QR action: 0 = window + copy (default), 1 = window only, 2 = copy only
         let ocrAction = UserDefaults.standard.integer(forKey: "ocrAction")
@@ -2917,7 +2772,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         dismissOverlays()  // refocusPreviousApp: true (default) — handles focus
         previousApp = nil
 
-        let delay = delayOverride ?? UserDefaults.standard.integer(forKey: "captureDelaySeconds")
+        let delay = delayOverride ?? 0
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             if delay > 0 {

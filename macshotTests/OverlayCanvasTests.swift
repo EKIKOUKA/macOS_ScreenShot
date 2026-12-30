@@ -29,6 +29,35 @@ nonisolated final class OverlayCanvasTests: MainActorTestCase, @unchecked Sendab
                        "the overlay draws the screenshot across the whole screen")
     }
 
+    @MainActor func testSelectedRegionsKeepOriginalBrightnessWithAnExternalPreview() throws {
+        try withDefaults(["disableSelectionOutsideShadow": false, "hideCaptureInstructions": true]) {
+            let view = makeOverlay(width: 320, height: 240)
+            view.screenshotImage = ImageProbe.solidImage(
+                width: 320, height: 240, color: CGColor(gray: 1, alpha: 1))
+            view.usesExternalScreenshotPreview = true
+            view.applySelection(NSRect(x: 40, y: 65, width: 100, height: 110))
+            view.remoteSelectionRect = NSRect(x: 180, y: 65, width: 100, height: 110)
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320,
+                pixelsHigh: 240, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = context
+            context.cgContext.clear(view.bounds)
+            view.draw(view.bounds)
+
+            for x in [90, 230] {
+                let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: 120)?.usingColorSpace(.deviceRGB))
+                XCTAssertEqual(pixel.redComponent, 1, accuracy: 0.01)
+                XCTAssertEqual(pixel.alphaComponent, 1, accuracy: 0.01)
+            }
+            let outside = try XCTUnwrap(bitmap.colorAt(x: 15, y: 120)?.usingColorSpace(.deviceRGB))
+            XCTAssertEqual(outside.redComponent, 0, accuracy: 0.01)
+            XCTAssertEqual(outside.alphaComponent, 0.45, accuracy: 0.01)
+        }
+    }
+
     @MainActor func testCanvasAndViewCoordinatesAgreeAtDefaultZoom() {
         let view = makeOverlay()
         let point = NSPoint(x: 123.5, y: 67.25)

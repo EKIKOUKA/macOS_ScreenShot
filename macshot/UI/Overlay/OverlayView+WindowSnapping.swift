@@ -1,19 +1,23 @@
 import Cocoa
+import Synchronization
 
 extension OverlayView {
 
-    static let browserElementSnapEnabledKey = "browserElementSnapEnabled"
-    private static let browserAccessibilityLock = NSLock()
-    private static var browserAccessibilitySessionToken = 0
-    private static var browserAccessibilityPreviousValues: [Int: BrowserAccessibilityValues] = [:]
+    nonisolated static let browserElementSnapEnabledKey = "browserElementSnapEnabled"
+    private nonisolated static let browserAccessibility = Mutex(BrowserAccessibilityState())
 
-    private struct BrowserAccessibilityValues {
+    private nonisolated struct BrowserAccessibilityState {
+        var sessionToken = 0
+        var previousValues: [Int: BrowserAccessibilityValues] = [:]
+    }
+
+    private nonisolated struct BrowserAccessibilityValues {
         let application: AXUIElement
         let manualAccessibility: CFTypeRef?
         let didEnableEnhancedUserInterface: Bool
     }
 
-    enum SnapMode: Int {
+    nonisolated enum SnapMode: Int, Sendable {
         case window
         case element
         case off
@@ -28,13 +32,13 @@ extension OverlayView {
     }
 
     /// Window metadata used by both window and accessibility-element snapping.
-    struct WindowSnapResult {
+    nonisolated struct WindowSnapResult: Sendable {
         let rect: NSRect
         let windowID: CGWindowID
         let ownerPID: Int
     }
 
-    private struct WindowSnapCandidate {
+    private nonisolated struct WindowSnapCandidate {
         let rect: NSRect
         let windowID: CGWindowID
         let owner: String
@@ -43,7 +47,7 @@ extension OverlayView {
         let area: CGFloat
     }
 
-    private static func isQuickLookWindow(_ info: [String: Any]) -> Bool {
+    private nonisolated static func isQuickLookWindow(_ info: [String: Any]) -> Bool {
         let owner = ((info[kCGWindowOwnerName as String] as? String) ?? "").lowercased()
         let name = ((info[kCGWindowName as String] as? String) ?? "").lowercased()
         return owner.contains("quicklook")
@@ -52,7 +56,7 @@ extension OverlayView {
             || name.contains("quick look")
     }
 
-    private static func isWindowSnapCandidate(_ info: [String: Any]) -> Bool {
+    private nonisolated static func isWindowSnapCandidate(_ info: [String: Any]) -> Bool {
         guard let layer = info[kCGWindowLayer as String] as? Int else { return false }
         if layer == 0 { return true }
         if layer == Int(CGWindowLevelForKey(.floatingWindow)) {
@@ -68,7 +72,7 @@ extension OverlayView {
         return isQuickLookWindow(info)
     }
 
-    private static func isLikelyFinderQuickLookPreview(
+    private nonisolated static func isLikelyFinderQuickLookPreview(
         _ candidate: WindowSnapCandidate,
         frontmost: WindowSnapCandidate
     ) -> Bool {
@@ -89,7 +93,7 @@ extension OverlayView {
 
     /// Returns the frontmost visible window rect (in view coordinates) that contains `screenPoint`.
     /// `screenPoint` is in AppKit screen coordinates (origin bottom-left of main screen).
-    static func windowRectOnBackground(
+    nonisolated static func windowRectOnBackground(
         screenPoint: NSPoint,
         overlayWindowNumber: Int,
         windowOrigin: NSPoint,
@@ -105,7 +109,7 @@ extension OverlayView {
                              windowOrigin: windowOrigin, viewBounds: viewBounds, screenH: screenH)
     }
 
-    static func windowAtPoint(in windowList: [[String: Any]], screenPoint: NSPoint,
+    nonisolated static func windowAtPoint(in windowList: [[String: Any]], screenPoint: NSPoint,
                               overlayWindowNumber: Int, windowOrigin: NSPoint,
                               viewBounds: NSRect, screenH: CGFloat) -> WindowSnapResult? {
         var frontmost: WindowSnapCandidate?
@@ -182,7 +186,7 @@ extension OverlayView {
     /// Returns the accessibility element under the pointer, clipped to the
     /// visible window and converted into overlay-view coordinates. Apps that
     /// do not expose a usable element fall back to their window rect.
-    static func elementSnapResult(
+    nonisolated static func elementSnapResult(
         screenPoint: NSPoint,
         windowResult: WindowSnapResult,
         windowOrigin: NSPoint,
@@ -197,7 +201,6 @@ extension OverlayView {
         let application = AXUIElementCreateApplication(pid_t(windowResult.ownerPID))
         AXUIElementSetMessagingTimeout(application, 0.2)
         let didPrepareBrowserAccessibility = prepareBrowserAccessibilityIfNeeded(
-            application: application,
             ownerPID: windowResult.ownerPID,
             sessionToken: accessibilitySessionToken)
 
@@ -237,7 +240,7 @@ extension OverlayView {
             didPrepareBrowserAccessibility)
     }
 
-    private struct AccessibilityNodeInfo {
+    private nonisolated struct AccessibilityNodeInfo {
         let rect: NSRect?
         let isHidden: Bool
         let children: [AXUIElement]
@@ -246,7 +249,7 @@ extension OverlayView {
     /// Refine the direct AX hit by following only descendants whose frames
     /// contain the pointer. The limits keep custom or malformed AX trees from
     /// turning mouse movement into an unbounded traversal.
-    private static func deepestAccessibilityRect(
+    private nonisolated static func deepestAccessibilityRect(
         at axPoint: NSPoint,
         from root: AXUIElement
     ) -> NSRect? {
@@ -296,8 +299,7 @@ extension OverlayView {
     /// Chromium/Electron may lazily omit web-content AX nodes until an assistive
     /// client requests manual or enhanced accessibility. Unsupported native apps
     /// ignore the attributes. Attempt them once per target PID per capture session.
-    private static func prepareBrowserAccessibilityIfNeeded(
-        application: AXUIElement,
+    private nonisolated static func prepareBrowserAccessibilityIfNeeded(
         ownerPID: Int,
         sessionToken: Int
     ) -> Bool {
@@ -305,78 +307,76 @@ extension OverlayView {
         let enabled = defaults.object(forKey: browserElementSnapEnabledKey) as? Bool ?? true
         guard enabled else { return false }
 
-        browserAccessibilityLock.lock()
-        guard sessionToken == browserAccessibilitySessionToken else {
-            browserAccessibilityLock.unlock()
-            return false
-        }
-        guard browserAccessibilityPreviousValues[ownerPID] == nil else {
-            browserAccessibilityLock.unlock()
-            return false
-        }
+        return browserAccessibility.withLock { state in
+            guard sessionToken == state.sessionToken, state.previousValues[ownerPID] == nil else {
+                return false
+            }
 
-        // Leave enhanced UI alone when it is already on: VoiceOver and other
-        // assistive clients switch it on, and AppKit apps honour it too, so
-        // turning it off afterwards would clobber their state. Chromium also
-        // refcounts enable/disable requests, and skipping keeps that balanced.
-        let enhancedUserInterfaceWasOn = accessibilityAttributeValue(
-            "AXEnhancedUserInterface" as CFString,
-            of: application) as? Bool ?? false
+            // Keep the AX reference retained for restoration separate from
+            // the one that the active pointer lookup uses outside this lock.
+            let application = AXUIElementCreateApplication(pid_t(ownerPID))
+            AXUIElementSetMessagingTimeout(application, 0.2)
 
-        browserAccessibilityPreviousValues[ownerPID] = BrowserAccessibilityValues(
-            application: application,
-            manualAccessibility: accessibilityAttributeValue(
-                "AXManualAccessibility" as CFString,
-                of: application),
-            didEnableEnhancedUserInterface: !enhancedUserInterfaceWasOn)
+            // Leave enhanced UI alone when it is already on: VoiceOver and other
+            // assistive clients switch it on, and AppKit apps honour it too, so
+            // turning it off afterwards would clobber their state. Chromium also
+            // refcounts enable/disable requests, and skipping keeps that balanced.
+            let enhancedUserInterfaceWasOn = accessibilityAttributeValue(
+                "AXEnhancedUserInterface" as CFString,
+                of: application) as? Bool ?? false
 
-        // Chromium/Electron builds may report errors even when these values
-        // successfully materialize the web-content accessibility tree.
-        AXUIElementSetAttributeValue(
-            application,
-            "AXManualAccessibility" as CFString,
-            kCFBooleanTrue)
-        if !enhancedUserInterfaceWasOn {
+            state.previousValues[ownerPID] = BrowserAccessibilityValues(
+                application: application,
+                manualAccessibility: accessibilityAttributeValue(
+                    "AXManualAccessibility" as CFString,
+                    of: application),
+                didEnableEnhancedUserInterface: !enhancedUserInterfaceWasOn)
+
+            // Chromium/Electron builds may report errors even when these values
+            // successfully materialize the web-content accessibility tree.
             AXUIElementSetAttributeValue(
                 application,
-                "AXEnhancedUserInterface" as CFString,
-                kCFBooleanTrue)
-        }
-        browserAccessibilityLock.unlock()
-        return true
-    }
-
-    static func currentBrowserAccessibilitySessionToken() -> Int {
-        browserAccessibilityLock.lock()
-        defer { browserAccessibilityLock.unlock() }
-        return browserAccessibilitySessionToken
-    }
-
-    static func resetBrowserAccessibilityPreparation() {
-        browserAccessibilityLock.lock()
-        browserAccessibilitySessionToken &+= 1
-        let previousValues = Array(browserAccessibilityPreviousValues.values)
-        browserAccessibilityPreviousValues.removeAll()
-
-        for values in previousValues {
-            AXUIElementSetAttributeValue(
-                values.application,
                 "AXManualAccessibility" as CFString,
-                values.manualAccessibility ?? kCFBooleanFalse)
-            // Only withdraw the enhanced-UI request we made ourselves. Chromium
-            // counts these requests, and an app that already had it on (e.g.
-            // under VoiceOver) must keep it on.
-            if values.didEnableEnhancedUserInterface {
+                kCFBooleanTrue)
+            if !enhancedUserInterfaceWasOn {
+                AXUIElementSetAttributeValue(
+                    application,
+                    "AXEnhancedUserInterface" as CFString,
+                    kCFBooleanTrue)
+            }
+            return true
+        }
+    }
+
+    nonisolated static func currentBrowserAccessibilitySessionToken() -> Int {
+        browserAccessibility.withLock { $0.sessionToken }
+    }
+
+    nonisolated static func resetBrowserAccessibilityPreparation() {
+        browserAccessibility.withLock { state in
+            state.sessionToken &+= 1
+            let previousValues = state.previousValues.values
+            state.previousValues.removeAll()
+
+            for values in previousValues {
                 AXUIElementSetAttributeValue(
                     values.application,
-                    "AXEnhancedUserInterface" as CFString,
-                    kCFBooleanFalse)
+                    "AXManualAccessibility" as CFString,
+                    values.manualAccessibility ?? kCFBooleanFalse)
+                // Only withdraw the enhanced-UI request we made ourselves. Chromium
+                // counts these requests, and an app that already had it on (e.g.
+                // under VoiceOver) must keep it on.
+                if values.didEnableEnhancedUserInterface {
+                    AXUIElementSetAttributeValue(
+                        values.application,
+                        "AXEnhancedUserInterface" as CFString,
+                        kCFBooleanFalse)
+                }
             }
         }
-        browserAccessibilityLock.unlock()
     }
 
-    private static func accessibilityAttributeValue(
+    private nonisolated static func accessibilityAttributeValue(
         _ attribute: CFString,
         of element: AXUIElement
     ) -> CFTypeRef? {
@@ -389,7 +389,7 @@ extension OverlayView {
 
     /// Fetch geometry and the common AX child collections in one IPC round trip.
     /// Some frameworks populate only one of these collections.
-    private static func accessibilityNodeInfo(
+    private nonisolated static func accessibilityNodeInfo(
         of element: AXUIElement,
         messagingTimeout: Float,
         maxChildren: Int
@@ -432,7 +432,7 @@ extension OverlayView {
         return AccessibilityNodeInfo(rect: rect, isHidden: isHidden, children: children)
     }
 
-    private static func accessibilityRect(positionValue: Any, sizeValue: Any) -> NSRect? {
+    private nonisolated static func accessibilityRect(positionValue: Any, sizeValue: Any) -> NSRect? {
         let positionRef = positionValue as CFTypeRef
         let sizeRef = sizeValue as CFTypeRef
         guard CFGetTypeID(positionRef) == AXValueGetTypeID(),

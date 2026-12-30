@@ -337,7 +337,7 @@ extension OverlayView {
         for s in delayOptions {
             delayPopup.addItem(withTitle: s == 0 ? L("None") : String(format: L("%d seconds"), s))
         }
-        let effectiveDelay = sessionRecordingDelay ?? UserDefaults.standard.integer(forKey: "captureDelaySeconds")
+        let effectiveDelay = sessionRecordingDelay ?? 0
         if let idx = delayOptions.firstIndex(of: effectiveDelay) {
             delayPopup.selectItem(at: idx)
         }

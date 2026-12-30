@@ -73,8 +73,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var thumbnailEditBehaviorPopup: NSPopUpButton!
     private var thumbnailCornerPopup: NSPopUpButton!
     private var thumbnailLetterboxCheckbox: NSButton!
-    private var historyUnlimitedCheckbox: NSButton!
-    private var historyOrderByLastEditCheckbox: NSButton!
     private var thumbnailScaleLabel: NSTextField!
     private var launchAtLoginCheckbox: NSButton!
     private var hideMenuBarIconCheckbox: NSButton!
@@ -88,8 +86,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         "viewfinder", "crop", "crop.rotate", "scissors",
         "rectangle.dashed", "square.dashed", "photo", "record.circle",
     ]
-    private var historySizeField: NSTextField!
-    private var historySizeStepper: NSStepper!
     private var snapGuidesCheckbox: NSButton!
     private var boundarySnapCheckbox: NSButton!
     private var browserElementSnapCheckbox: NSButton!
@@ -1017,43 +1013,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
 
         // Color profile is always embedded (native display profile) — no toggle needed.
 
-        // History size
-        historySizeField = NSTextField()
-        historySizeField.isEditable = false
-        historySizeField.isSelectable = false
-        historySizeField.alignment = .center
-        historySizeField.widthAnchor.constraint(equalToConstant: 40).isActive = true
-
-        historySizeStepper = NSStepper()
-        historySizeStepper.minValue = 0
-        historySizeStepper.maxValue = 50
-        historySizeStepper.increment = 1
-        historySizeStepper.target = self
-        historySizeStepper.action = #selector(historySizeChanged(_:))
-
-        historyUnlimitedCheckbox = NSButton(checkboxWithTitle: L("Unlimited"), target: self, action: #selector(historyUnlimitedChanged(_:)))
-        historyUnlimitedCheckbox.font = NSFont.systemFont(ofSize: 11)
-
-        let histNote = NSTextField(labelWithString: L("(0 = off)"))
-        histNote.font = NSFont.systemFont(ofSize: 11)
-        histNote.textColor = .secondaryLabelColor
-
-        stack.addArrangedSubview(labeledRow(L("History size:"), controls: [historySizeField, historySizeStepper, histNote, historyUnlimitedCheckbox]))
-        stack.setCustomSpacing(8, after: stack.arrangedSubviews.last!)
-
-        historyOrderByLastEditCheckbox = NSButton(
-            checkboxWithTitle: L("Order history by last edit"),
-            target: self, action: #selector(historyOrderByLastEditChanged(_:)))
-        historyOrderByLastEditCheckbox.state = ScreenshotHistory.orderByLastEdit ? .on : .off
-        stack.addArrangedSubview(indented(historyOrderByLastEditCheckbox))
-        stack.setCustomSpacing(2, after: stack.arrangedSubviews.last!)
-
-        let orderNote = NSTextField(labelWithString: L("Edited screenshots move to the top. Off keeps them in capture order."))
-        orderNote.font = NSFont.systemFont(ofSize: 10)
-        orderNote.textColor = .tertiaryLabelColor
-        stack.addArrangedSubview(indented(orderNote))
-        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
-
         // ── Menu Bar Order ──────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Menu Bar Order")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
@@ -1318,7 +1277,9 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         stack.addArrangedSubview(indented(showToolShortcutsInTooltipsCheckbox))
         stack.setCustomSpacing(12, after: stack.arrangedSubviews.last!)
 
-        for action in ToolShortcutManager.Action.availableActions {
+        let toolActions = ToolShortcutManager.Action.availableActions
+        let shortcutsInDisplayOrder = [.copy] + toolActions.filter { $0 != .copy }
+        for action in shortcutsInDisplayOrder {
             let field = NSTextField()
             field.isEditable = false
             field.isSelectable = false
@@ -2738,12 +2699,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             hudAppearancePopup.selectItem(at: index)
         }
 
-        let historySize = UserDefaults.standard.object(forKey: "historySize") as? Int ?? 10
-        historySizeField.integerValue = historySize
-        historySizeStepper.integerValue = historySize
-        historyUnlimitedCheckbox.state = UserDefaults.standard.bool(forKey: "historyUnlimited") ? .on : .off
-        updateHistoryControlsEnabled()
-
         // Migrate old bool setting to new int: 0=save, 1=copy, 2=both
         if let oldBool = UserDefaults.standard.object(forKey: "quickModeCopyToClipboard") as? Bool {
             let mode = oldBool ? 1 : 0
@@ -2983,33 +2938,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         else { UserDefaults.standard.set(key, forKey: "imgbbAPIKey") }
     }
     #endif
-    @objc private func historySizeChanged(_ sender: NSStepper) {
-        historySizeField.integerValue = sender.integerValue
-        UserDefaults.standard.set(sender.integerValue, forKey: "historySize")
-        UserDefaults.standard.set(false, forKey: "historyUnlimited")
-        historyUnlimitedCheckbox.state = .off
-        updateHistoryControlsEnabled()
-        ScreenshotHistory.shared.pruneToMax()
-    }
-
-    @objc private func historyUnlimitedChanged(_ sender: NSButton) {
-        let unlimited = sender.state == .on
-        UserDefaults.standard.set(unlimited, forKey: "historyUnlimited")
-        updateHistoryControlsEnabled()
-    }
-
-    @objc private func historyOrderByLastEditChanged(_ sender: NSButton) {
-        UserDefaults.standard.set(sender.state == .on, forKey: "historyOrderByLastEdit")
-        // Re-sort existing entries to reflect the new preference immediately and
-        // persist the new order so it survives a restart.
-        ScreenshotHistory.shared.applyHistoryOrderPreference(persist: true)
-    }
-
-    private func updateHistoryControlsEnabled() {
-        let unlimited = UserDefaults.standard.bool(forKey: "historyUnlimited")
-        historySizeField.alphaValue = unlimited ? 0.35 : 1.0
-        historySizeStepper.isEnabled = !unlimited
-    }
     @objc private func recordingFPSChanged(_ sender: NSPopUpButton) {
         let fpsOptions = [15, 24, 30, 60, 120]
         let fps = fpsOptions[min(sender.indexOfSelectedItem, fpsOptions.count - 1)]

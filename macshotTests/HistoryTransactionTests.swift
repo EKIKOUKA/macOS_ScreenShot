@@ -33,6 +33,41 @@ nonisolated final class HistoryTransactionTests: MainActorTestCase, @unchecked S
         Annotation(tool: .rectangle, startPoint: .zero, endPoint: NSPoint(x: 10, y: 10), color: .red, strokeWidth: 3)
     }
 
+    @MainActor func testReadOnlyHistoryKeepsExistingFilesAndSkipsCleanup() async throws {
+        let writer = history()
+        let image = ImageProbe.solidImage()
+        let id = try XCTUnwrap(writer.add(image: image))
+        await writer.waitUntilIdle()
+
+        let indexURL = directory.appendingPathComponent("index.json")
+        let originalIndex = try Data(contentsOf: indexURL)
+        let orphan = directory.appendingPathComponent("\(UUID().uuidString)_preview.png")
+        try Data([1]).write(to: orphan)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -7 * 24 * 60 * 60)],
+            ofItemAtPath: orphan.path
+        )
+
+        let cleanupQueue = DispatchQueue(label: "macshot.tests.read-only-history")
+        let reader = ScreenshotHistory(directory: directory, allowsWrites: false, cleanupQueue: cleanupQueue)
+        let entry = try XCTUnwrap(reader.entries.first)
+        XCTAssertEqual(entry.id, id)
+        XCTAssertNotNil(reader.loadImage(for: entry))
+        XCTAssertEqual(reader.maxEntries, 0)
+        XCTAssertNil(reader.add(image: image))
+        reader.updateEntry(id: id, compositedImage: image, rawImage: nil, annotations: nil) {
+            XCTAssertFalse($0)
+        }
+        reader.removeEntry(id: id)
+        reader.clear()
+        reader.pruneToMax()
+        cleanupQueue.sync {}
+        await reader.waitUntilIdle()
+        XCTAssertEqual(try Data(contentsOf: indexURL), originalIndex)
+        XCTAssertEqual(try Data(contentsOf: orphan), Data([1]))
+        XCTAssertNotNil(reader.loadImage(for: entry))
+    }
+
     @MainActor func testQueuedWritesOwnBothImagesAndAnnotationValues() async throws {
         let history = history()
         let image = ImageProbe.quadrantImage(width: 80, height: 60)

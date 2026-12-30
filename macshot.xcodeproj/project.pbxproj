@@ -37,7 +37,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		2F4EB1222F61B60100B71643 /* macshot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = macshot.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2F4EB1222F61B60100B71643 /* macshot - dev.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "macshot - dev.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		2FAA00012F00000100AA0001 /* macshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = macshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2FBB00012F00000100BB0001 /* macshotOCR.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = macshotOCR.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -82,6 +82,9 @@
 				2F4EB1342F61B65B00B71643 /* Exceptions for "macshot" folder in "macshot" target */,
 				2FAA00032F00000100AA0001 /* Exceptions for "macshot" folder in "macshotTests" target */,
 				2FBB00142F00000100BB0001 /* Exceptions for "macshot" folder in "macshotOCR" target */,
+			);
+			explicitFolders = (
+				Upload,
 			);
 			path = macshot;
 			sourceTree = "<group>";
@@ -141,7 +144,7 @@
 		2F4EB1232F61B60100B71643 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				2F4EB1222F61B60100B71643 /* macshot.app */,
+				2F4EB1222F61B60100B71643 /* macshot - dev.app */,
 				2FAA00012F00000100AA0001 /* macshotTests.xctest */,
 				2FBB00012F00000100BB0001 /* macshotOCR.xpc */,
 			);
@@ -173,7 +176,7 @@
 				AA0000052F61B60100B71643 /* WebP */,
 			);
 			productName = macshot;
-			productReference = 2F4EB1222F61B60100B71643 /* macshot.app */;
+			productReference = 2F4EB1222F61B60100B71643 /* macshot - dev.app */;
 			productType = "com.apple.product-type.application";
 		};
 		2FAA00042F00000100AA0001 /* macshotTests */ = {
@@ -328,6 +331,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -384,7 +388,6 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
-				ARCHS = arm64;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG OFFLINE $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -394,6 +397,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -443,9 +447,8 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
-				ARCHS = arm64;
-				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "OFFLINE $(inherited)";
+				SWIFT_COMPILATION_MODE = wholemodule;
 			};
 			name = Release;
 		};
@@ -472,7 +475,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 4.5.0-beta.4;
+				MARKETING_VERSION = "4.5.0-beta.4";
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
@@ -513,7 +516,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 4.5.0-beta.4;
+				MARKETING_VERSION = "4.5.0-beta.4";
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
@@ -611,7 +614,7 @@
 				INFOPLIST_FILE = macshotOCRService/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "macshot Text Recognition";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				MARKETING_VERSION = 4.5.0-beta.4;
+				MARKETING_VERSION = "4.5.0-beta.4";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MACSHOT_BUNDLE_ID).ocr";
 				PRODUCT_NAME = macshotOCR;
 				SKIP_INSTALL = YES;
@@ -633,7 +636,7 @@
 				INFOPLIST_FILE = macshotOCRService/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "macshot Text Recognition";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				MARKETING_VERSION = 4.5.0-beta.4;
+				MARKETING_VERSION = "4.5.0-beta.4";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MACSHOT_BUNDLE_ID).ocr";
 				PRODUCT_NAME = macshotOCR;
 				SKIP_INSTALL = YES;

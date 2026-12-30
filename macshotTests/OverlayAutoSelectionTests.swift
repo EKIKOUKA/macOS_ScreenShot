@@ -261,6 +261,7 @@ nonisolated final class OverlayAutoSelectionTests: MainActorTestCase, @unchecked
         controller.applySelection(NSRect(x: 10, y: 10, width: 40, height: 30))
         controller.overlayViewDidRequestOCR()
         XCTAssertNotNil(finish)
+        XCTAssertTrue(controller.hasSelection, "the selection stays visible while OCR runs")
 
         finish?(OCRScanResult(text: "hello", qrCodes: []))
         drainMainQueue()

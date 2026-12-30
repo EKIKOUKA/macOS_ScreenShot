@@ -27,7 +27,7 @@ enum ToolShortcutManager {
         static var availableActions: [Self] {
             allCases.filter { action in
                 switch action {
-                case .adjustSelection, .translate: return false
+                case .translate: return false
                 default: return true
                 }
             }

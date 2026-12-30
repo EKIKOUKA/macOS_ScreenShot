@@ -23,7 +23,6 @@ enum ToolbarButtonAction {
     case cancel
     case moveSelection
     case adjustSelection
-    case delayCapture
     case upload
     case share
     case removeBackground

@@ -12,9 +12,9 @@ nonisolated final class LanguageManager: Sendable {
     /// Language code -> display name (in that language)
     static let availableLanguages: [(code: String, name: String)] = [
         ("system", "System Default"),
-        ("en", "English"),
+        ("en", "🇺🇸 English"),
         ("ja", "🇯🇵 日本語"),
-        ("zh-Hant", "🇹🇼 台湾語"),
+        ("zh-Hant", "🇹🇼 台湾語")
     ]
 
     private let bundle = OSAllocatedUnfairLock(initialState: Bundle.main)

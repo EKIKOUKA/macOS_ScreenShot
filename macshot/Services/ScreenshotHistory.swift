@@ -33,11 +33,12 @@ struct HistoryEntry {
 
 @MainActor
 final class ScreenshotHistory {
-    static let shared = ScreenshotHistory()
+    // The app keeps previous captures readable for existing history links.
+    static let shared = ScreenshotHistory(allowsWrites: false)
     typealias IndexEntry = HistoryRecord
     private(set) var entries: [HistoryEntry] = []
     private let historyDir: URL
-    private let storage: HistoryStorage
+    private let storage: HistoryStorage?
     private var committedRecords: [HistoryRecord]
     private var pendingRecords: [String: HistoryRecord] = [:]
     private var hiddenIDs: [String: UUID] = [:]
@@ -53,6 +54,7 @@ final class ScreenshotHistory {
     }
 
     var maxEntries: Int {
+        guard storage != nil else { return 0 }
         if UserDefaults.standard.bool(forKey: "historyUnlimited") { return Int.max }
         return max(0, UserDefaults.standard.object(forKey: "historySize") as? Int ?? 10)
     }
@@ -60,7 +62,8 @@ final class ScreenshotHistory {
         UserDefaults.standard.object(forKey: "historyOrderByLastEdit") as? Bool ?? true
     }
 
-    init(directory: URL? = nil, cleanupQueue: DispatchQueue = .global(qos: .utility),
+    init(directory: URL? = nil, allowsWrites: Bool = true,
+         cleanupQueue: DispatchQueue = .global(qos: .utility),
          writeQueue: DispatchQueue = DispatchQueue(label: "macshot.history.writer", qos: .utility),
          maximumPendingBytes: Int = 512 * 1024 * 1024, maximumPendingSaves: Int = 32,
          beforeIndexPublication: @escaping @Sendable () throws -> Void = {}) {
@@ -69,8 +72,10 @@ final class ScreenshotHistory {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         historyDir = directory ?? support.appendingPathComponent("com.sw33tlie.macshot/history")
-        try? FileManager.default.createDirectory(at: historyDir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
+        if allowsWrites {
+            try? FileManager.default.createDirectory(at: historyDir, withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+        }
         let data = try? Data(contentsOf: historyDir.appendingPathComponent("index.json"))
         let complete = data.flatMap { try? JSONDecoder().decode([HistoryRecord].self, from: $0) }
         let loaded = complete ?? data.flatMap { LenientArrayDecoder.decode(HistoryRecord.self, from: $0) } ?? []
@@ -80,9 +85,12 @@ final class ScreenshotHistory {
             guard let id = UUID(uuidString: $0.id), FileManager.default.fileExists(atPath: $0.url(in: root).path) else { return false }
             return seen.insert(id).inserted
         }
-        storage = HistoryStorage(directory: root, records: committedRecords, queue: writeQueue,
-                                 beforeIndexPublication: beforeIndexPublication)
+        storage = allowsWrites
+            ? HistoryStorage(directory: root, records: committedRecords, queue: writeQueue,
+                             beforeIndexPublication: beforeIndexPublication)
+            : nil
         publishEntries()
+        guard allowsWrites else { return }
         let indexedIDs = complete.map { Set($0.map(\.id)) }
         let cutoff = Date()
         cleanupQueue.async { HistoryFileCleanup.sweep(directory: root, indexedIDs: indexedIDs, asOf: cutoff) }
@@ -160,6 +168,7 @@ final class ScreenshotHistory {
     }
 
     private func enqueue(_ operation: HistoryStorage.Operation, completion: ((Bool) -> Void)? = nil) {
+        guard let storage else { completion?(false); return }
         activeWrites += 1
         // Retain the owner until publication, UI notification and cleanup finish.
         storage.enqueue(operation) { result in
@@ -168,7 +177,7 @@ final class ScreenshotHistory {
                 self.committedRecords = commit.records
                 self.publishEntries()
                 completion?(true)
-                self.storage.cleanup(commit.obsoleteFiles) { error in
+                storage.cleanup(commit.obsoleteFiles) { error in
                     if let error { self.report(error) }
                     self.finishedWrite()
                 }
@@ -213,6 +222,7 @@ final class ScreenshotHistory {
         if persist { pruneToMax() }
     }
     func pruneToMax() {
+        guard storage != nil else { return }
         if maxEntries == 0 { clear(); return }
         enqueue(.prune(maximum: maxEntries, orderByEdit: Self.orderByLastEdit))
     }
@@ -220,7 +230,7 @@ final class ScreenshotHistory {
     func clear() { remove(ids: Set(committedRecords.map(\.id)).union(pendingRecords.keys)) }
 
     private func remove(ids: Set<String>) {
-        guard !ids.isEmpty else { return }
+        guard storage != nil, !ids.isEmpty else { return }
         let token = UUID()
         for id in ids { hiddenIDs[id] = token; pendingRecords.removeValue(forKey: id) }
         publishEntries()

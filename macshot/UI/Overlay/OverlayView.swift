@@ -1979,15 +1979,10 @@ class OverlayView: NSView {
 
         // Draw remote selection region (cross-screen drag from another overlay)
         if remoteSelectionRect.width >= 1 && remoteSelectionRect.height >= 1 {
-            if shouldClipSelectionImage() {
+            if shouldClipSelectionImage(), let image = screenshotImage {
                 context.saveGraphicsState()
                 NSBezierPath(rect: remoteSelectionRect).setClip()
-                if usesExternalScreenshotPreview && zoomLevel == 1 {
-                    context.cgContext.setBlendMode(.clear)
-                    NSBezierPath(rect: remoteSelectionRect).fill()
-                } else if let image = screenshotImage {
-                    image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
-                }
+                image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
                 context.restoreGraphicsState()
             }
             // Purple border for remote selection
@@ -2010,18 +2005,13 @@ class OverlayView: NSView {
                 context.restoreGraphicsState()
             }
 
-            // Draw screenshot clipped to selection (image never bleeds outside).
-            // In editor mode this is already handled by the detached draw block above.
-            if shouldClipSelectionImage() {
+            // Paint the original pixels inside the selection so its brightness
+            // does not depend on clearing through to the preview layer underneath.
+            if shouldClipSelectionImage(), !isScrollCapturing, !isRecording, let image = screenshotImage {
                 context.saveGraphicsState()
                 NSBezierPath(rect: selectionRect).setClip()
-                if !isScrollCapturing, !isRecording, usesExternalScreenshotPreview, zoomLevel == 1 {
-                    context.cgContext.setBlendMode(.clear)
-                    NSBezierPath(rect: selectionRect).fill()
-                } else if !isScrollCapturing, !isRecording, let image = screenshotImage {
-                    applyZoomTransform(to: context)
-                    image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
-                }
+                applyZoomTransform(to: context)
+                image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1.0)
                 context.restoreGraphicsState()
             }
 
@@ -2967,6 +2957,12 @@ class OverlayView: NSView {
         view.onPickUnit = { [weak self] idx in
             self?.resolutionUnitIsPoints = (idx == 1)
             self?.refreshResolutionAndToolbarLayout()  // re-display W/H in the new unit
+        }
+        view.showsAutoAdjustButton = !isEditorMode
+        view.autoAdjustShortcut = ToolShortcutManager.tooltipShortcut(for: .adjustSelection)
+        view.onAutoAdjust = { [weak self] in
+            PopoverHelper.dismiss()
+            self?.autoAdjustSelection()
         }
         view.build()
         PopoverHelper.show(view, size: view.preferredSize,
@@ -8944,8 +8940,6 @@ class OverlayView: NSView {
             beautifyStyleIndex = (beautifyStyleIndex + 1) % BeautifyRenderer.styles.count
             UserDefaults.standard.set(beautifyStyleIndex, forKey: "beautifyStyleIndex")
             needsDisplay = true
-        case .delayCapture:
-            break
         case .translate:
             if translateEnabled {
                 // Toggle off: remove overlays, restore original

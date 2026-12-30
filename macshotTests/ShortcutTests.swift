@@ -234,6 +234,15 @@ nonisolated final class ToolShortcutTests: MainActorTestCase, @unchecked Sendabl
         }
     }
 
+    @MainActor func testDefaultAutoAdjustShortcutResolvesToItsAction() {
+        withDefaults([toolsKey: nil]) {
+            ToolShortcutManager.setKey("s", for: .adjustSelection)
+            guard case .adjustSelection? = ToolShortcutManager.lookupAction(for: "s") else {
+                return XCTFail("S must adjust the capture selection")
+            }
+        }
+    }
+
     @MainActor func testEveryDefaultIsEitherUniqueOrDeliberatelyUnbound() {
         withDefaults([toolsKey: nil]) {
             var seen: [String: String] = [:]

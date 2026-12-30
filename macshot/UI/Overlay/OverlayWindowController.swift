@@ -65,7 +65,6 @@ protocol OverlayWindowControllerDelegate: AnyObject {
     func overlayDidCancel(_ controller: OverlayWindowController)
     func overlayDidConfirm(_ controller: OverlayWindowController, capturedImage: NSImage?, annotationData: CaptureAnnotationData?)
     func overlayDidRequestPin(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?, source: PinSource?)
-    func overlayDidBeginOCR(_ controller: OverlayWindowController) -> (() -> Bool)?
     func overlayDidRequestOCR(_ controller: OverlayWindowController, result: OCRScanResult, image: NSImage?)
     func overlayDidRequestUpload(_ controller: OverlayWindowController, image: NSImage, annotationData: CaptureAnnotationData?)
     func overlayDidRequestStartRecording(
@@ -88,7 +87,6 @@ protocol OverlayWindowControllerDelegate: AnyObject {
 }
 
 extension OverlayWindowControllerDelegate {
-    func overlayDidBeginOCR(_ controller: OverlayWindowController) -> (() -> Bool)? { nil }
     func overlayDidRequestRestoreLastSelection(_ controller: OverlayWindowController) {}
     func overlayDidRequestCopyScrollCapture(_ controller: OverlayWindowController) {
         overlayDidRequestStopScrollCapture(controller)
@@ -396,12 +394,6 @@ class OverlayWindowController {
         overlayView?.needsDisplay = true
     }
 
-    /// Auto-start recording immediately (used when timer + fullscreen record).
-    func autoStartRecording() {
-        overlayView?.overlayDelegate?.overlayViewDidRequestStartRecording(
-            rect: overlayView?.selectionRect ?? .zero)
-    }
-
     func setScrollCaptureState(isActive: Bool, stripCount: Int = 0, pixelSize: CGSize = .zero,
                                maxHeight: Int = 0) {
         overlayView?.scrollCaptureMaxHeight = maxHeight
@@ -706,22 +698,16 @@ extension OverlayWindowController: OverlayViewDelegate {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return
         }
-        let isAcceptedCapture = overlayDelegate?.overlayDidBeginOCR(self)
-        if isAcceptedCapture == nil {
-            overlayView?.isRecognizingText = true
-        }
+        overlayView?.isRecognizingText = true
         let generation = sessionGeneration
 
         recognizeTextAndQRCodes(cgImage) { [weak self] result in
             DispatchQueue.main.async {
                 // Cancelled with Escape, or this pooled overlay already serves a
                 // newer capture: the result must not dismiss it or open a window.
-                guard let self,
-                      isAcceptedCapture?() ?? (self.sessionGeneration == generation) else { return }
+                guard let self = self, self.sessionGeneration == generation else { return }
                 self.playCopySound()
-                if isAcceptedCapture == nil {
-                    self.dismissConfirmedSelection()
-                }
+                self.dismissConfirmedSelection()
                 self.overlayDelegate?.overlayDidRequestOCR(self, result: result, image: image)
             }
         }

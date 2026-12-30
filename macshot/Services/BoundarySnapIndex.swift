@@ -13,7 +13,7 @@ import Cocoa
 /// (0…width) sits between pixel columns `b-1` and `b`; horizontal boundary `b`
 /// (0…height) sits between rows `b-1` and `b`. Boundary 0 and width/height are
 /// the image edges (no diff), so the usable range is 1…dim-1.
-struct BoundarySnapIndex {
+nonisolated struct BoundarySnapIndex: Sendable {
     let width: Int
     let height: Int
     /// drawRect the screenshot was drawn into (overlay-space). Used to map
@@ -50,19 +50,22 @@ struct BoundarySnapIndex {
         guard w >= 2, h >= 2, drawRect.width > 0, drawRect.height > 0 else { return nil }
         // Cap work on huge displays (e.g. 6K) — downscaling isn't needed; the
         // arrays are O(pixels) which is fine up to ~20MP. Bail only if absurd.
-        guard w * h <= 40_000_000 else { return nil }
+        guard w <= 40_000_000 / h else { return nil }
 
         // Render into a known RGBA8 buffer so component access is predictable.
         let bytesPerRow = w * 4
         var pixels = [UInt8](repeating: 0, count: h * bytesPerRow)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = pixels.withUnsafeMutableBytes({ ptr -> CGContext? in
-            CGContext(
+        let didDraw = pixels.withUnsafeMutableBytes { ptr -> Bool in
+            guard let context = CGContext(
                 data: ptr.baseAddress, width: w, height: h,
                 bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        }) else { return nil }
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard didDraw else { return nil }
 
         var vDiff = [Float](repeating: 0, count: h * (w + 1))
         var hDiff = [Float](repeating: 0, count: (h) * w)

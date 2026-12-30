@@ -21,9 +21,13 @@ nonisolated final class BoundarySnapIndexTests: MainActorTestCase, @unchecked Se
         return image.cgImage(forProposedRect: nil, context: nil, hints: nil)!
     }
 
-    @MainActor func testAVerticalEdgeIsFound() throws {
+    @MainActor func testAVerticalEdgeIsFoundWhenTheIndexIsBuiltInTheBackground() async throws {
         let drawRect = NSRect(x: 0, y: 0, width: 200, height: 160)
-        let index = try XCTUnwrap(BoundarySnapIndex.build(from: edgedImage(), drawRect: drawRect))
+        let image = edgedImage()
+        let backgroundIndex = await Task.detached(priority: .userInitiated) {
+            BoundarySnapIndex.build(from: image, drawRect: drawRect)
+        }.value
+        let index = try XCTUnwrap(backgroundIndex)
         let hit = try XCTUnwrap(index.nearestVertical(toViewX: 76, yMinView: 100, yMaxView: 150, radiusPoints: 12),
                                 "a hard light/dark edge must be snappable")
         XCTAssertEqual(hit.viewPosition, 80, accuracy: 1.5)
