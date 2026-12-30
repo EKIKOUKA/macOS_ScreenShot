@@ -41,7 +41,7 @@
 - **Scroll capture** — select a region and scroll. macshot stitches it into one seamless tall (or wide) image automatically.
 - **Upload anywhere** — one-click upload to Google Drive, imgbb, or any S3-compatible service (Cloudflare R2, AWS S3, MinIO, etc.). Link copied to clipboard instantly.
 - **Lightweight & native** — lives in your menu bar. Built with Swift and AppKit, not a web browser in disguise.
-- **40 languages** — English, 中文, 日本語, 한국어, Deutsch, Français, Español, Italiano, Português, العربية, हिन्दी, and 29 more. Auto-detects your system language.
+- **3 languages** — English, 🇹🇼台湾語, 🇯🇵日本語, Auto-detects your system language.
 
 ---
 
@@ -143,12 +143,10 @@ brew install --cask macshot-offline
 - **Background removal** — Apple Vision foreground mask (macOS 14+)
 - **Pin to screen** — floating always-on-top window
 - **Floating thumbnail** — auto-dismiss preview with Copy/Save/Pin/Edit/Upload
-- **Screenshot history with editable annotations** — menu bar submenu + drop-down history panel (`Cmd+Shift+H`). Re-open any capture in the editor with live annotations preserved — edit, then press Done to save back. Drag-and-drop, Quick Look, and right-click actions
 - **QR & barcode detection** — inline Open/Copy actions
 - **Snap alignment guides** — annotations snap to midlines and edges
 - **Liquid Glass theme** (macOS 26 Tahoe) — render toolbars, popovers, and HUDs as Apple's translucent Liquid Glass material
 - **Custom menu bar icon** — use the default, a built-in preset, or any SF Symbol
-- **Auto-updates** via Sparkle
 
 </details>
 
@@ -224,7 +222,7 @@ If you'd like to help out, starring the repo, reporting bugs, or contributing is
 
 ## Requirements
 
-macOS 12.3 (Monterey) or later.
+macOS 26.6 (Tahoe) or later.
 
 ## License
 
