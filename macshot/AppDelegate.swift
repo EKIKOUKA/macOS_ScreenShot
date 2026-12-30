@@ -3335,24 +3335,8 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     func overlayDidRequestScrollCapture(_ controller: OverlayWindowController, rect: NSRect, screen: NSScreen) {
-        if !AXIsProcessTrusted() {
-            dismissOverlays()
-            let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-            AXIsProcessTrustedWithOptions(opts)
-            let alert = NSAlert()
-            alert.messageText = L("Accessibility Access Required")
-            alert.informativeText = L("macshot needs Accessibility permission for scroll capture. Please grant access in System Settings, then try again.")
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: L("Open Settings"))
-            alert.addButton(withTitle: L("Cancel"))
-            let response = alert.runModal()
-            if response == .alertFirstButtonReturn {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-            return
-        }
+        let prefersAutoScroll = UserDefaults.standard.bool(forKey: "scrollAutoScrollEnabled")
+        let startAutomatically = prefersAutoScroll && hasScrollAccessibilityPermission()
 
         scrollCaptureOverlayController = controller
 
@@ -3393,7 +3377,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
             self?.handleScrollCaptureCompleted(finalImage: finalImage)
         }
 
-        Task { await scc.startSession() }
+        Task { await scc.startSession(autoScroll: startAutomatically) }
     }
 
     func overlayDidRequestStopScrollCapture(_ controller: OverlayWindowController) {
@@ -3410,7 +3394,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     func overlayDidRequestCancelScrollCapture(_ controller: OverlayWindowController) {
         // Esc cancels scroll capture: tear down WITHOUT delivering an image
         // (cancelSession never fires onSessionDone), so nothing is saved, copied,
-        // or added to history. Mirrors the Accessibility-denied teardown block.
+        // or added to history.
         let captureController = scrollCaptureController
         scrollCaptureController = nil
         // Detach callbacks first so even an already-in-flight initial capture
@@ -3463,43 +3447,31 @@ extension AppDelegate: OverlayWindowControllerDelegate {
     }
 
     func overlayDidRequestToggleAutoScroll(_ controller: OverlayWindowController) {
-        guard let scc = scrollCaptureController else { return }
-
-        // If turning on, check Accessibility permission first
-        if !scc.autoScrollActive {
-            if !AXIsProcessTrusted() {
-                // Cancel session without delivering a result, then dismiss overlays
-                scc.cancelSession()
-                scrollCaptureController = nil
-                scrollCapturePreviewPanel?.close()
-                scrollCapturePreviewPanel = nil
-                scrollCaptureOverlayController?.setScrollCaptureState(isActive: false)
-                scrollCaptureOverlayController = nil
-                dismissOverlays()
-
-                let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-                AXIsProcessTrustedWithOptions(opts)
-                let alert = NSAlert()
-                alert.messageText = L("Accessibility Access Required")
-                alert.informativeText = L("macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.")
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: L("Open Settings"))
-                alert.addButton(withTitle: L("Cancel"))
-                let response = alert.runModal()
-                if response == .alertFirstButtonReturn {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                return
-            }
-        }
+        guard let scc = scrollCaptureController, scc.isActive else { return }
+        guard scc.autoScrollActive || hasScrollAccessibilityPermission() else { return }
 
         scc.toggleAutoScroll()
         let autoScrolling = scc.isActive && scc.autoScrollActive
         controller.updateScrollCaptureProgress(
             stripCount: scc.stripCount, pixelSize: scc.stitchedPixelSize,
             autoScrolling: autoScrolling)
+    }
+
+    private func hasScrollAccessibilityPermission() -> Bool {
+        guard !AXIsProcessTrusted() else { return true }
+
+        let alert = NSAlert()
+        alert.messageText = L("Accessibility Access Required")
+        alert.informativeText = L("macshot needs Accessibility permission to auto-scroll other apps. Please grant access in System Settings, then try again.")
+        alert.alertStyle = .warning
+        alert.window.level = NSWindow.Level(258) // Keep the prompt above the capture overlay.
+        alert.addButton(withTitle: L("Open Settings"))
+        alert.addButton(withTitle: L("Cancel"))
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+        return false
     }
 
     func overlayDidBeginSelection(_ controller: OverlayWindowController) {

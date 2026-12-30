@@ -50,7 +50,6 @@ final class ScrollCaptureController {
 
     // MARK: - Settings
 
-    private var autoScrollEnabled: Bool = false
     private var autoScrollSpeed: Int = 3
     private var maxScrollHeight: Int = 30000
     private var frozenDetectionEnabled: Bool = true
@@ -124,11 +123,10 @@ final class ScrollCaptureController {
 
     // MARK: - Session
 
-    func startSession() async {
+    func startSession(autoScroll: Bool) async {
         guard !isActive, !isCancelled else { return }
 
         let ud = UserDefaults.standard
-        autoScrollEnabled = ud.object(forKey: "scrollAutoScrollEnabled") as? Bool ?? false
         autoScrollSpeed = ud.object(forKey: "scrollAutoScrollSpeed") as? Int ?? 3
         maxScrollHeight = ud.object(forKey: "scrollMaxHeight") as? Int ?? 30000
         frozenDetectionEnabled = ud.object(forKey: "scrollFrozenDetection") as? Bool ?? true
@@ -179,7 +177,7 @@ final class ScrollCaptureController {
         emitPreview()
         onStripAdded?(stripCount)
 
-        if autoScrollEnabled {
+        if autoScroll {
             startAutoScroll()
         } else {
             startManualScrollMonitors()
