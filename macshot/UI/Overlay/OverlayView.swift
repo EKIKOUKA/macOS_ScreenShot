@@ -8565,7 +8565,7 @@ class OverlayView: NSView {
         }
     }
 
-    private func checkMicPermission(then next: @escaping @MainActor @Sendable () -> Void) {
+    @MainActor func checkMicPermission(then next: @escaping @MainActor @Sendable () -> Void) {
         guard UserDefaults.standard.bool(forKey: "recordMicAudio") else { next(); return }
         let status = AVCaptureDevice.authorizationStatus(for: .audio)
         if status == .authorized {
