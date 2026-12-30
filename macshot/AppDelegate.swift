@@ -232,6 +232,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var scrollCaptureOverlayController: OverlayWindowController?
     private var scrollCapturePreviewPanel: ScrollCapturePreviewPanel?
     private var statusBarMenu: NSMenu?
+    private weak var trackingStatusBarMenu: NSMenu?
+    private var statusMenuCaptureShortcutTimer: Timer?
     private var captureSessionID: UInt = 0
     private var recordingCountdownAction: (() -> Void)?
     private var recordingCountdownRemaining = 0
@@ -739,60 +741,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     static let statusBarIconSymbolNameKey = "statusBarIconSymbolName"
 
     private func applyNormalStatusBarIcon() {
-        if let button = statusItem.button {
-            applyPreferredIconImage(to: button)
-            if #available(macOS 27.0, *) {
-                // macOS 27 can open the native status-item menu behind an app
-                // in a fullscreen Space (#511). Pop the same menu up ourselves
-                // after the click (see `showStatusBarMenu`). Right-click and
-                // Control-click open it too, as they do with the native menu.
-                button.target = self
-                button.action = #selector(showStatusBarMenu(_:))
-                button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            } else {
-                // Use the NATIVE status-item menu (no custom click action).
-                // Showing the menu by synthesizing a click from the button's
-                // mouse-down action re-enters AppKit's mouse-tracking loop and
-                // can hang the main thread (which also kills the global hotkey).
-                // The menu's delegate handles modal dismissal + prewarm in
-                // menuWillOpen instead.
-                button.target = nil
-                button.action = nil
-                statusItem.menu = statusBarMenu
-            }
-        }
-    }
-
-    /// macOS 27+: a status-bar click is waiting for its menu to pop up.
-    private var isStatusBarMenuPopUpPending = false
-
-    /// macOS 27+ only. Runs on mouse-up, once the button has finished tracking,
-    /// and pops the menu up on a later run-loop turn, so the menu's tracking
-    /// loop never nests inside the click (the hang described in
-    /// `applyNormalStatusBarIcon`). `menuWillOpen` still runs for a pop-up menu.
-    @objc private func showStatusBarMenu(_ button: NSStatusBarButton) {
-        guard !isStatusBarMenuPopUpPending, let window = button.window else { return }
-        let bottom = button.isFlipped ? button.bounds.maxY : button.bounds.minY
-        let leading = NSApp.userInterfaceLayoutDirection == .rightToLeft
-            ? button.bounds.maxX : button.bounds.minX
-        let anchor = window.convertPoint(toScreen: button.convert(
-            NSPoint(x: leading, y: bottom), to: nil
-        ))
-
-        // Use a screen-space anchor so AppKit does not attach the menu to
-        // the status item's window in a different Space. Wait for the click
-        // to finish before starting the menu's own mouse-tracking loop.
-        isStatusBarMenuPopUpPending = true
-        RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self, weak button] in
-            MainActor.assumeIsolated {
-                self?.isStatusBarMenuPopUpPending = false
-                guard let self, let button, self.recordingEngine == nil,
-                      let menu = self.statusBarMenu else { return }
-                button.highlight(true)
-                defer { button.highlight(false) }
-                menu.popUp(positioning: nil, at: anchor, in: nil)
-            }
-        }
+        guard let button = statusItem.button else { return }
+        applyPreferredIconImage(to: button)
+        button.target = nil
+        button.action = nil
+        statusItem.menu = statusBarMenu
     }
 
     /// Sets the button image/title from the user's icon preference. "symbol" mode renders
@@ -922,10 +875,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.delegate = self  // menuWillOpen dismisses any modal + prewarms capture
         statusBarMenu = menu
-        // Re-attach to the status item unless we're in recording mode (which owns
-        // the icon and uses a custom stop action with no menu). macOS 27 pops the
-        // menu up from the button action instead (see `applyNormalStatusBarIcon`).
-        if #unavailable(macOS 27.0), recordingEngine == nil {
+        // While recording the status item is a stop button.
+        if recordingEngine == nil {
             statusItem?.menu = menu
         }
     }
@@ -1397,6 +1348,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         pendingFullScreen = false
         pendingFullScreenRecord = false
 
+        let menuToCapture = trackingStatusBarMenu
         let progressive = ProgressiveOverlayState()
         Task { [weak self] in
             trace?.mark("background screenshot begin")
@@ -1406,7 +1358,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 priorityScreen: mouseScreen,
                 timing: { label in trace?.mark(label) },
                 onCapture: { capture in
-                    guard let self = self, self.isCapturing,
+                    // Keep every display unchanged until the open menu has been captured.
+                    guard menuToCapture == nil, let self = self, self.isCapturing,
                           self.captureSessionID == sessionID else { return }
                     guard let controller = controllers.first(where: { $0.screen === capture.screen })
                     else { return }
@@ -1431,6 +1384,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let finalCaptures = captures ?? []
             trace?.mark("background screenshot end count=\(finalCaptures.count)")
+            if let menuToCapture, !finalCaptures.isEmpty,
+               let self, self.isCapturing, self.captureSessionID == sessionID,
+               self.trackingStatusBarMenu === menuToCapture {
+                // The menu is now in the frozen frames. End native menu tracking
+                // so the selection overlay can receive mouse and keyboard events.
+                menuToCapture.cancelTrackingWithoutAnimation()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isCapturing, self.captureSessionID == sessionID else { return }
+                    let capturedControllers = controllers.filter { controller in
+                        finalCaptures.contains { $0.screen == controller.screen }
+                    }
+                    self.installAndShowOverlays(
+                        captures: finalCaptures, controllers: capturedControllers,
+                        mouseScreen: mouseScreen, applyFullScreen: didApplyFullScreen,
+                        applyFullScreenRecord: didApplyFullScreenRecord)
+                }
+                return
+            }
             await MainActor.run {
                 guard let self = self, self.isCapturing,
                       self.captureSessionID == sessionID else { return }
@@ -3619,12 +3590,55 @@ extension AppDelegate: NSMenuDelegate {
         // menuNeedsUpdate). Dismiss any active modal before the menu shows, and
         // pre-warm ScreenCaptureKit content while the user browses.
         guard menu === statusBarMenu else { return }
+        trackingStatusBarMenu = menu
+        monitorStatusMenuCaptureShortcut()
         if isReadyForScreenCapture {
             ScreenCaptureManager.prewarm()
         }
         if let modalWin = NSApp.modalWindow {
             NSApp.stopModal()
             modalWin.close()
+        }
+    }
+
+    private func monitorStatusMenuCaptureShortcut() {
+        statusMenuCaptureShortcutTimer?.invalidate()
+        let shortcut = HotkeyManager.readHotkey(for: .captureArea)
+        guard shortcut.modifiers != 0, let keyCode = CGKeyCode(exactly: shortcut.keyCode) else {
+            statusMenuCaptureShortcutTimer = nil
+            return
+        }
+
+        // The native menu owns event dispatch while it is tracking. Check only
+        // the configured capture chord in that run-loop mode, without an event tap.
+        let modifiers: [(UInt32, CGEventFlags)] = [
+            (UInt32(cmdKey), .maskCommand), (UInt32(shiftKey), .maskShift),
+            (UInt32(optionKey), .maskAlternate), (UInt32(controlKey), .maskControl)
+        ]
+        let modifierMask = modifiers.reduce(CGEventFlags()) { $0.union($1.1) }
+        let requiredFlags = modifiers.reduce(CGEventFlags()) { flags, modifier in
+            shortcut.modifiers & modifier.0 != 0 ? flags.union(modifier.1) : flags
+        }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.trackingStatusBarMenu != nil,
+                      CGEventSource.keyState(.combinedSessionState, key: keyCode),
+                      CGEventSource.flagsState(.combinedSessionState).intersection(modifierMask) == requiredFlags
+                else { return }
+                self.statusMenuCaptureShortcutTimer?.invalidate()
+                self.statusMenuCaptureShortcutTimer = nil
+                self.captureScreenFromHotkey()
+            }
+        }
+        statusMenuCaptureShortcutTimer = timer
+        RunLoop.main.add(timer, forMode: .eventTracking)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if trackingStatusBarMenu === menu {
+            trackingStatusBarMenu = nil
+            statusMenuCaptureShortcutTimer?.invalidate()
+            statusMenuCaptureShortcutTimer = nil
         }
     }
 
