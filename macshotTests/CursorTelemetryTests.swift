@@ -140,6 +140,24 @@ nonisolated final class CursorTelemetryTests: MainActorTestCase, @unchecked Send
         XCTAssertTrue(text.allSatisfy { $0 == "é" })
     }
 
+    @MainActor func testRecorderRunsBackgroundPointerTimerAndFinishes() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mstl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recorder = try CursorTelemetryRecorder(
+            url: url, region: CGRect(origin: .zero, size: header.sourcePointSize), header: header)
+        recorder.start()
+        defer { recorder.stop() }
+        let time = CursorTelemetryRecorder.hostNow()
+        recorder.markStart(hostTime: time)
+
+        // Let the immediate background timer fire before stopping the recorder.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+        recorder.stop()
+
+        let recording = try XCTUnwrap(CursorRecording.load(url: url))
+        XCTAssertTrue(recording.hasStartAnchor)
+    }
+
     @MainActor func testGlobalRegionConvertsAppKitRectsToCoreGraphics() {
         let region = CursorTelemetryRecorder.globalRegion(forAppKitRect: NSRect(x: 10, y: 20, width: 100, height: 50))
         let primary = NSScreen.screens.first?.frame.height ?? 70

@@ -9,6 +9,25 @@ nonisolated final class VideoTimelineMediaTests: MainActorTestCase, @unchecked S
     }
     @MainActor override func tearDownWithErrorOnMainActor() throws { try FileManager.default.removeItem(at: directory) }
 
+    @MainActor func testTimelineGeneratesSortedThumbnailsFromRecordedMovie() async throws {
+        let movie = try await RecordingMediaFixture.mixedMovie(in: directory)
+        let snapshot = try VideoSourceSnapshot.prepare(
+            url: movie, deleteOnClose: false,
+            workspaceRoot: directory.appendingPathComponent("working"), cleanupQueue: .global())
+        let prepared = try await PreparedVideoSource.load(snapshot)
+        let document = VideoEditorDocument(prepared: prepared, asset: try XCTUnwrap(prepared.asset))
+        let timeline = VideoTimelineView(document: document)
+        timeline.requestThumbnailsIfNeeded()
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while timeline.thumbnails.count < 4, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let times = timeline.thumbnails.map(\.time)
+        XCTAssertGreaterThanOrEqual(times.count, 4)
+        XCTAssertEqual(times, times.sorted())
+    }
+
     @MainActor private func indexedPixels(_ index: Int) throws -> CVPixelBuffer {
         let pixels = try RecordingMediaFixture.pixels()
         CVPixelBufferLockBaseAddress(pixels, [])

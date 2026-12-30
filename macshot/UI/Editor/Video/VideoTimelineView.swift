@@ -47,7 +47,7 @@ final class VideoTimelineView: NSView {
 
     private(set) var items: [Item] = []
     private var overlayRows = 1
-    private var thumbnails: [(time: Double, image: CGImage)] = []
+    private(set) var thumbnails: [(time: Double, image: CGImage)] = []
     private var thumbnailGenerator: AVAssetImageGenerator?
     private var thumbnailDensity = 0
     private var waveform: [Float] = []
@@ -558,7 +558,7 @@ final class VideoTimelineView: NSView {
         let lease = document.source.lease
         let collector = TimelineThumbnailCollector(count: needed)
         let generatorID = ObjectIdentifier(generator)
-        generator.generateCGImagesAsynchronously(forTimes: times) { [weak self] requested, image, _, _, _ in
+        generator.generateCGImagesAsynchronously(forTimes: times) { @Sendable [weak self] requested, image, _, _, _ in
             withExtendedLifetime(lease) {}
             guard let image else { return }
             let t = requested.seconds
@@ -932,7 +932,7 @@ final class VideoTimelineGutter: NSView {
 
 // MARK: - Helpers
 
-private final class TimelineThumbnailCollector: @unchecked Sendable {
+nonisolated private final class TimelineThumbnailCollector: @unchecked Sendable {
     private let lock = NSLock()
     private var images: [(time: Double, image: CGImage)] = []
     private let count: Int

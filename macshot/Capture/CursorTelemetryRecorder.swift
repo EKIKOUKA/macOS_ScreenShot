@@ -146,7 +146,9 @@ final class CursorTelemetryRecorder {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(8), leeway: .milliseconds(2))
         let origin = regionOrigin, size = regionSize
-        timer.setEventHandler { [weak self] in self?.samplePointer(origin: origin, size: size) }
+        timer.setEventHandler { @Sendable [weak self] in
+            self?.samplePointer(origin: origin, size: size)
+        }
         positionTimer = timer
         timer.resume()
 

@@ -323,24 +323,25 @@ final class RecordingEngine: NSObject {
                 // If the separate camera file fails, capture the webcam in the
                 // screen video again so the take never loses it.
                 let fallbackWindows = excludeWindows.filter { CGWindowID($0.windowID) != cameraWindow }
-                camera.onFailure = { [weak self] in
-                    DispatchQueue.main.async {
-                        guard let self, self.lifecycle.isCurrent(sessionID), let stream = self.stream else { return }
-                        let filter = SCContentFilter(display: display, excludingWindows: fallbackWindows)
-                        stream.updateContentFilter(filter) { _ in }
-                    }
+                let restoreCamera: @MainActor () -> Void = { [weak self] in
+                    guard let self, self.lifecycle.isCurrent(sessionID), let stream = self.stream else { return }
+                    let filter = SCContentFilter(display: display, excludingWindows: fallbackWindows)
+                    stream.updateContentFilter(filter) { @Sendable _ in }
+                }
+                camera.onFailure = { @Sendable in
+                    DispatchQueue.main.async { restoreCamera() }
                 }
             }
             let writer = try MP4WriterSession.make(
                 queue: recordingQueue, url: outURL, width: pixelW, height: pixelH, fps: configuration.frameRate,
                 recordSystemAudio: configuration.systemAudio, recordMicAudio: configuration.microphone,
-                onFailure: { [weak self] error in
+                onFailure: { @Sendable [weak self] error in
                     DispatchQueue.main.async {
                         guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
                         self.stopRecording(error: error)
                     }
                 },
-                onSessionStart: { time in
+                onSessionStart: { @Sendable time in
                     telemetry?.markStart(hostTime: time.seconds)
                     camera?.markStart(hostTime: time.seconds)
                 })
@@ -348,17 +349,17 @@ final class RecordingEngine: NSObject {
 
             // Sample handlers run ON recordingQueue and call the queue-confined
             // writer session directly — no @MainActor hop, no race.
-            let output = RecordingStreamOutput()
-            output.onFrame = { pixelBuffer, presentationTime in
-                writer.handleFrame(pixelBuffer: pixelBuffer, presentationTime: presentationTime)
-            }
-            output.onAudioSample = { sampleBuffer in
-                writer.handleSystemAudioSample(sampleBuffer)
-            }
-            output.onStopped = { [weak self] error in
-                guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
-                self.stopRecording(error: error)
-            }
+            let output = RecordingStreamOutput(
+                onFrame: { pixelBuffer, presentationTime in
+                    writer.handleFrame(pixelBuffer: pixelBuffer, presentationTime: presentationTime)
+                },
+                onAudioSample: { sampleBuffer in
+                    writer.handleSystemAudioSample(sampleBuffer)
+                },
+                onStopped: { [weak self] error in
+                    guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
+                    self.stopRecording(error: error)
+                })
             self.streamOutput = output
 
             let stream = SCStream(filter: filter, configuration: config, delegate: output)
@@ -384,7 +385,7 @@ final class RecordingEngine: NSObject {
                 microphoneCapture = try await MicrophoneCapture.start(
                     deviceID: configuration.microphoneDeviceID, sampleQueue: recordingQueue,
                     onSample: { sample in writer.handleMicSample(sample) },
-                    onFailure: { [weak self] error in
+                    onFailure: { @Sendable [weak self] error in
                         DispatchQueue.main.async {
                             guard let self = self, self.lifecycle.isCurrent(sessionID) else { return }
                             self.stopRecording(error: error)
@@ -460,7 +461,7 @@ final class RecordingEngine: NSObject {
     private func startDiskMonitor(directory: URL, sessionID: UUID) {
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "macshot.recording.disk"))
         timer.schedule(deadline: .now(), repeating: .seconds(2))
-        timer.setEventHandler { [weak self] in
+        timer.setEventHandler { @Sendable [weak self] in
             guard let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]),
                   let available = values.volumeAvailableCapacity, available < 256 * 1024 * 1024 else { return }
             DispatchQueue.main.async {
@@ -529,10 +530,20 @@ final class RecordingEngine: NSObject {
 
 // MARK: - SCStreamOutput
 
-private class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
-    var onFrame: ((CVPixelBuffer, CMTime) -> Void)?
-    var onAudioSample: ((CMSampleBuffer) -> Void)?
-    var onStopped: ((Error) -> Void)?
+nonisolated private final class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+    private let onFrame: @Sendable (CVPixelBuffer, CMTime) -> Void
+    private let onAudioSample: @Sendable (CMSampleBuffer) -> Void
+    private let onStopped: @MainActor @Sendable (Error) -> Void
+
+    init(
+        onFrame: @escaping @Sendable (CVPixelBuffer, CMTime) -> Void,
+        onAudioSample: @escaping @Sendable (CMSampleBuffer) -> Void,
+        onStopped: @escaping @MainActor @Sendable (Error) -> Void
+    ) {
+        self.onFrame = onFrame
+        self.onAudioSample = onAudioSample
+        self.onStopped = onStopped
+    }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         // Only screen and system-audio outputs are registered on this stream.
@@ -541,15 +552,15 @@ private class RecordingStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate 
             guard RecordingSampleValidation.isCompleteFrame(sampleBuffer),
                   let pixelBuffer = sampleBuffer.imageBuffer else { return }
             let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            onFrame?(pixelBuffer, pts)
+            onFrame(pixelBuffer, pts)
         } else if #available(macOS 13.0, *), type == .audio {
-            onAudioSample?(sampleBuffer)
+            onAudioSample(sampleBuffer)
         }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        DispatchQueue.main.async { [weak self] in
-            self?.onStopped?(error)
+        DispatchQueue.main.async { [onStopped] in
+            onStopped(error)
         }
     }
 }
